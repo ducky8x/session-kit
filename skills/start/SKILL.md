@@ -153,7 +153,14 @@ How to manage:
 - Review each result. If it's wrong or incomplete, send it back to the same agent with `SendMessage`, which keeps its context, or dispatch a fix. Don't patch it yourself.
 - Merge one branch at a time and run the project's tests after each merge, as a background command. If a merge conflicts in more than a line or two, dispatch an agent to resolve it.
 - Agents inherit the session's model and effort: leave out `model` and `effort` on Agent calls unless the user names one.
-- Use as few agents as the work needs.
+- Overlap the work so several agents are busy at once:
+  - Cut each plan into pieces by file ownership, so the independent pieces run in parallel.
+  - Start every piece whose dependencies are met, and order only the pieces that really depend on each other.
+  - When a step waits on another, look for the part of it that doesn't wait and start that part now. The split is often engine and UI, server and client, or new files and shared ones.
+  - Give each agent its own files, branch, worktree and test ports, and tell every agent which files the others own.
+  - When shared files can't be avoided (schemas, migrations, lockfiles, shared config), name one owner for them. The other agents merge `main` and regenerate those files after the owner's work lands.
+  - Watch the machine. When several agents share it, tell them to run targeted tests while they work, save full test runs for the end, and check the load before starting one.
+  - Don't run a single agent while independent work is queued unless you have a reason, and tell the user what it is.
 
 Reading files to plan or review is fine.
 

@@ -12,6 +12,7 @@
 - What you type in a session's Discord channel while the helper restarts now reaches the session once the helper is back, instead of being lost. Messages more than 15 minutes old are skipped.
 - When you ask a session to ping you about something, such as "let me know when the tests pass", it now posts in its Discord channel when that happens, as well as telling you at the keyboard.
 - The release build falls back to an Intel Mac runner when no Apple silicon runner is free.
+- Multi-agent sessions now run independent pieces of work in parallel by default. Claude splits each plan by file ownership, keeps several worker agents busy at once, and starts every piece whose dependencies are met, instead of using as few agents as the work needs.
 - Cloud agents: a startup question that sends worker tasks that don't need your computer to cloud subagents, once Claude Code offers them. Until then they run locally.
 
 ## 0.2.0 - 2026-11-05
