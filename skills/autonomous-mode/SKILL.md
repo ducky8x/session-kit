@@ -120,6 +120,8 @@ The wake-up prompt, with the real paths filled in:
 session-kit: the 5-hour usage limit reset a minute ago. Resume the autonomous run. State file: <state file>. Plan file: <plan file>. Follow "When the wake-up fires" in <path of this SKILL.md>.
 ```
 
+At the same checks, apply "Usage limits" in the start skill (`${CLAUDE_PLUGIN_ROOT}/skills/start/SKILL.md`): its stops and reminders hold in autonomous runs too. A stop that waits for a daily weekly share schedules its own one-shot wake-up at 00:01 local time; record it the same way, as `resetWakeCronId` and `resetWakeAt`.
+
 ### When the wake-up fires
 
 1. The job is gone once it fires. Remove `resetWakeCronId` and `resetWakeAt` from the state file.
