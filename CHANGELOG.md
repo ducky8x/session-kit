@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- In the desktop app, autonomous mode now wakes the session one minute after the 5-hour usage limit resets. Claude reads the reset time when work starts and every hour, keeps one wake-up scheduled for it, and moves it when the reset time moves. When it fires, a single-agent session picks up the interrupted work, and a multi-agent session resumes its stopped agents and background services. Outside the desktop app, the heartbeat resumes work as before.
 - An optional ignore list, `~/.claude/session-kit/ignore`. At each session start, its gitignore patterns are added to git's global ignore file, so files like `.agentcontext` and `.task/` stay out of every repo. Claude is also told about any that the current repo tracks or doesn't ignore.
 - In the desktop app, autonomous mode no longer leaves a session waiting on a next-step question or a New session / Do it here card. A new PreToolUse hook denies those prompts while it's on, and Claude takes the step itself, or names it in the recap when the step needs you.
 - Discord on battery power: the helper drops its live connection and checks for new messages every 5 minutes (`batteryPollMinutes` in `config.json` changes that), then reconnects and catches up on AC power. Posts don't wait for those checks, and `sk-discord status` says when it's on battery.
