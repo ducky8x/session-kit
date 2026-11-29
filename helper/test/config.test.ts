@@ -6,6 +6,7 @@ import {
   awayMinutes,
   batteryPollMinutes,
   configExists,
+  holdWhileAtComputer,
   defaultConfig,
   loadConfig,
   saveConfig,
@@ -109,5 +110,21 @@ describe("config.json", () => {
       c.enabled = false;
     });
     expect(JSON.parse(readFileSync(paths.config, "utf8")).awayMinutes).toBe("soon");
+  });
+
+  test("holdWhileAtComputer: off by default, on only for true, and kept as written", () => {
+    expect(holdWhileAtComputer(defaultConfig())).toBe(false);
+    expect(holdWhileAtComputer({ ...defaultConfig(), holdWhileAtComputer: true })).toBe(true);
+    for (const other of [false, "true", 1, null, {}]) {
+      expect(holdWhileAtComputer({ ...defaultConfig(), holdWhileAtComputer: other })).toBe(false);
+    }
+    const paths = pathsFor(tmpDir());
+    mkdirSync(paths.dir, { recursive: true });
+    writeFileSync(paths.config, JSON.stringify({ enabled: true, holdWhileAtComputer: true }));
+    expect(holdWhileAtComputer(loadConfig(paths))).toBe(true);
+    updateConfig(paths, (c) => {
+      c.enabled = false;
+    });
+    expect(JSON.parse(readFileSync(paths.config, "utf8")).holdWhileAtComputer).toBe(true);
   });
 });

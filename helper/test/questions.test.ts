@@ -282,6 +282,18 @@ describe("question timing", () => {
     expect(k.daemon.sessions.get(k.sessionId)!.question).toMatchObject({ status: "open", postedAt: k.clock.now() });
   });
 
+  test("it still waits while the user is at the computer, though the session's own posts go out at once", async () => {
+    const k = await asked({ present: true });
+    expect(await k.cli_send("Picked up the task.")).toEqual({ code: 0, out: "", err: "" });
+    await k.settle();
+    expect(k.replies()).toEqual(["Picked up the task."]);
+    expect(k.daemon.outbox.heldCount).toBe(1);
+    await k.clock.advance(5 * MINUTE);
+    await k.settle();
+    expect(k.replies()).toHaveLength(2);
+    expect(k.replies()[1]!.startsWith("This session is waiting for an answer:")).toBe(true);
+  });
+
   test("asked while the user is already away, it's posted at once", async () => {
     const k = await inboundKit();
     k.claude.addInteractive(k.sessionId);
