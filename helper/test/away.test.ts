@@ -21,7 +21,40 @@ async function withChannel() {
   return { ...k, channelId, sent, pass };
 }
 
-describe("posts while the user is at the computer", () => {
+/** `inboundKit` with `holdWhileAtComputer` turned on in config.json and read again with `/discord on`. */
+async function holdingInbound() {
+  const k = await inboundKit();
+  k.setConfig((c) => {
+    c.holdWhileAtComputer = true;
+  });
+  expect((await k.cli(["on"])).code).toBe(0);
+  await k.connected();
+  return k;
+}
+
+/** A daemon with `holdWhileAtComputer` turned on in config.json and read again with `/discord on`. */
+async function holding() {
+  const k = await withChannel();
+  k.setConfig((c) => {
+    c.holdWhileAtComputer = true;
+  });
+  expect((await k.cli(["on"])).code).toBe(0);
+  await k.connected();
+  return k;
+}
+
+describe("session posts go out at once by default", () => {
+  test("a post made while the user is at the computer goes out at once, and send prints nothing", async () => {
+    const k = await withChannel();
+    k.idle.touch();
+    const r = await k.cli(["send", "--session", SID, "--done", "Finished the refactor."]);
+    expect(r).toEqual({ code: 0, out: "", err: "" });
+    expect(k.daemon.sessions.get(SID)!.doneAt).toBe(k.clock.now());
+    await k.daemon.settle();
+    expect(k.sent()).toEqual(["Finished the refactor."]);
+    expect(k.daemon.outbox.heldCount).toBe(0);
+  });
+
   test("a post made after 5 minutes without input goes out at once, and send prints nothing", async () => {
     const k = await withChannel();
     k.idle.idleFor(5 * MINUTE);
@@ -30,8 +63,71 @@ describe("posts while the user is at the computer", () => {
     expect(k.sent()).toEqual(["Tests pass."]);
   });
 
-  test("a post made while the user is active is held (send says so, exit 0) and goes out after 5 idle minutes", async () => {
+  test("using the computer after a post never drops it", async () => {
     const k = await withChannel();
+    k.idle.touch();
+    expect((await k.cli(["send", "--session", SID, "Step 1 done."])).out).toBe("");
+    for (let i = 0; i < 4; i++) {
+      await k.pass(15_000);
+      k.idle.touch();
+    }
+    expect(k.sent()).toEqual(["Step 1 done."]);
+    expect(k.log.lines.filter((l) => l.startsWith("debug dropped held post"))).toEqual([]);
+  });
+
+  test("a post that Discord turns away is tried again and goes out while the user is at the computer", async () => {
+    const k = await withChannel();
+    k.idle.touch();
+    k.rest.failNext({ method: "POST", path: `/channels/${k.channelId}/messages`, status: 500 });
+    expect((await k.cli(["send", "--session", SID, "Deploy finished."])).out).toBe("");
+    await k.daemon.settle();
+    expect(k.sent()).toEqual([]);
+    expect(k.daemon.outbox.size).toBe(1);
+    await k.pass(MINUTE);
+    k.idle.touch();
+    expect(k.sent()).toEqual(["Deploy finished."]);
+  });
+
+  test("sk-discord status counts no held posts", async () => {
+    const k = await withChannel();
+    k.idle.touch();
+    await k.cli(["send", "--session", SID, "one"]);
+    await k.daemon.settle();
+    expect(await k.call({ op: "status" })).toMatchObject({ outbox: 0, held: 0 });
+    expect((await k.cli(["status"])).out).not.toContain("Held while you're at the computer");
+  });
+
+  test("a permission prompt still waits for the user to be away", async () => {
+    const k = await withChannel();
+    k.idle.touch();
+    await k.cli(["send", "--session", SID, "Working on it."]);
+    const prompt = JSON.stringify({
+      session_id: SID,
+      cwd: "/work/session-kit",
+      hook_event_name: "Notification",
+      message: "Claude needs your permission to use Bash",
+      notification_type: "permission_prompt",
+    });
+    expect((await k.cli(["hook", "notification"], { stdin: prompt })).code).toBe(0);
+    await k.daemon.settle();
+    expect(k.sent()).toEqual(["Working on it."]);
+    expect(k.daemon.outbox.heldCount).toBe(1);
+    await k.pass(5 * MINUTE);
+    expect(k.sent()).toEqual(["Working on it.", "Claude needs your permission to use Bash"]);
+  });
+});
+
+describe("with holdWhileAtComputer on, posts wait while the user is at the computer", () => {
+  test("a post made after 5 minutes without input goes out at once, and send prints nothing", async () => {
+    const k = await holding();
+    k.idle.idleFor(5 * MINUTE);
+    expect(await k.cli(["send", "--session", SID, "Tests pass."])).toEqual({ code: 0, out: "", err: "" });
+    await k.daemon.settle();
+    expect(k.sent()).toEqual(["Tests pass."]);
+  });
+
+  test("a post made while the user is active is held (send says so, exit 0) and goes out after 5 idle minutes", async () => {
+    const k = await holding();
     k.idle.touch();
     const r = await k.cli(["send", "--session", SID, "--done", "Finished the refactor."]);
     expect(r).toEqual({ code: 0, out: `${heldLine(5)}\n`, err: "" });
@@ -46,7 +142,7 @@ describe("posts while the user is at the computer", () => {
   });
 
   test("a held post is dropped once the user uses the computer after it was made", async () => {
-    const k = await withChannel();
+    const k = await holding();
     k.idle.touch();
     expect((await k.cli(["send", "--session", SID, "Step 1 done."])).out).toBe(`${heldLine(5)}\n`);
     await k.pass(15_000);
@@ -59,7 +155,7 @@ describe("posts while the user is at the computer", () => {
   });
 
   test("awayMinutes from config.json sets the wait, and /discord on reads it again", async () => {
-    const k = await withChannel();
+    const k = await holding();
     k.setConfig((c) => {
       c.awayMinutes = 2;
     });
@@ -72,7 +168,7 @@ describe("posts while the user is at the computer", () => {
   });
 
   test("sk-discord status counts the held posts", async () => {
-    const k = await withChannel();
+    const k = await holding();
     k.idle.touch();
     await k.cli(["send", "--session", SID, "one"]);
     await k.cli(["send", "--session", SID, "two"]);
@@ -83,7 +179,7 @@ describe("posts while the user is at the computer", () => {
   });
 
   test("held posts survive a restart of the helper and go out once the user is away", async () => {
-    const first = await withChannel();
+    const first = await holding();
     first.idle.touch();
     await first.cli(["send", "--session", SID, "made before the restart"]);
     await first.daemon.stop();
@@ -92,6 +188,7 @@ describe("posts while the user is at the computer", () => {
     const kept = first.channelId;
     second.rest.addChannel({ id: kept, name: "session-kit-caa2-cli", parent_id: second.categories.cli.id });
     second.setConfig((c) => {
+      c.holdWhileAtComputer = true;
       c.categories = {
         desktop: second.categories.desktop.id,
         vs: second.categories.vs.id,
@@ -112,8 +209,8 @@ describe("posts while the user is at the computer", () => {
 });
 
 describe("a conversation in Discord", () => {
-  test("a session post within 30 minutes of the owner's last message in its channel goes out at once while active", async () => {
-    const k = await inboundKit();
+  test("with holdWhileAtComputer on, a session post within 30 minutes of the owner's last message in its channel goes out at once while active", async () => {
+    const k = await holdingInbound();
     k.claude.addInteractive(k.sessionId);
     await k.say("how is the deploy going?");
     k.idle.touch();
@@ -132,8 +229,8 @@ describe("a conversation in Discord", () => {
     expect(k.replies().at(-1)).toBe("Deploy is halfway.");
   });
 
-  test("a message in another session's channel doesn't count", async () => {
-    const k = await inboundKit();
+  test("with holdWhileAtComputer on, a message in another session's channel doesn't count", async () => {
+    const k = await holdingInbound();
     const other = "dddd4444-0000-4000-8000-000000000004";
     await k.startChat(other);
     const otherChannel = k.daemon.sessions.get(other)!.channelId!;
