@@ -202,7 +202,11 @@ day=$(( ( $(date +%s) - mid ) / 86400 + 1 )); echo "days=$days day=$day"
 1. Start nothing new. In multi-agent, tell running agents to commit and send their final report, and merge what's clean.
 2. Bring the plan file up to date and commit finished work.
 3. Say it in one line at the keyboard, and in Discord when it's on, with when work resumes.
-4. In an autonomous run, schedule a one-shot wake-up for when the stop lifts: the 5-hour reset plus one minute (see the autonomous-mode skill), or 00:01 local time tomorrow for a daily share. When it fires, check usage again and carry on only if no stop applies.
+4. Schedule a one-shot `CronCreate` wake-up (`recurring: false`) for when the stop lifts, and say the time in step 3:
+   - **Daily weekly share:** 12:01 AM local time the next day (cron `1 0 <day> <month> *`). At midnight the new day's share starts, and the paused work picks up with it.
+   - **5-hour stop:** one minute after the 5-hour reset (see the autonomous-mode skill).
+
+   When it fires, check usage again. If no stop applies, resume the paused work with the new share: a single-agent session continues where it stopped; a multi-agent session resumes the agents it told to stop and starts the queued work, then restarts any stopped background services. If a stop still applies, schedule the next wake-up the same way.
 
 **Reminders.** When the 5-hour or the weekly `percentUsed` first reaches a percent in `remindAt` (80 and 90 by default), tell the user in one line at the keyboard, and in Discord when it's on, with the window, the percent, its reset time and the stop that applies. Remind once per percent per window: keep `reminded` in `usage`, such as `{ "5h:2026-11-30T03:40Z": [80], "week:2026-12-06": [80, 90] }`, keyed by window and reset, and drop keys for windows that have reset.
 
