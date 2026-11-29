@@ -32,7 +32,9 @@ Write the new state back to the state file. Read the file first, change only the
     "scope": "task",
     "task": "fix the failing build",
     "keepAwakeTaskId": "b7k2xq",
-    "heartbeatCronId": "c41d9e"
+    "heartbeatCronId": "c41d9e",
+    "resetWakeCronId": "f83a1c",
+    "resetWakeAt": "2026-01-01T15:41Z"
   },
   "updatedAt": "2026-01-01T12:00:00Z"
 }
@@ -40,6 +42,7 @@ Write the new state back to the state file. Read the file first, change only the
 
 - `scope` is `"session"` or `"task"`. `task` names the task in a few words and is set only for task scope.
 - `keepAwakeTaskId` is the id of the background keep-awake command, and `heartbeatCronId` the id of the heartbeat. Record each one when you start it, so you can stop it after a summary of the chat.
+- `resetWakeCronId` is the id of the one-shot usage-limit wake-up, and `resetWakeAt` the UTC minute it fires (see "Wake up when the 5-hour limit resets").
 - When it turns off, save `"autonomous": { "on": false }`.
 
 Use the Write tool with the absolute path, or a Bash heredoc. If the write is refused or fails, carry on, and say in one line that the setting won't survive a summary of the chat.
@@ -47,7 +50,7 @@ Use the Write tool with the absolute path, or a Bash heredoc. If the write is re
 ## Scope: session or one task
 
 - **Session scope.** The user turns it on by itself ("turn on autonomous mode", `/session-kit:autonomous-mode` with no task), the `session-kit:start` skill turns it on, or a question went unanswered. It stays on until toggled off.
-- **Task scope.** The user asks for a specific task to be done autonomously ("autonomously fix the build", `/session-kit:autonomous-mode` followed by a task). It's on for that task only. When the task is finished and you've given the final report, turn it off yourself: end that message with `Autonomous mode: OFF (task finished)`, stop keep-awake and the heartbeat, and save it as off. Normal behavior resumes from the next message.
+- **Task scope.** The user asks for a specific task to be done autonomously ("autonomously fix the build", `/session-kit:autonomous-mode` followed by a task). It's on for that task only. When the task is finished and you've given the final report, turn it off yourself: end that message with `Autonomous mode: OFF (task finished)`, stop keep-awake, the heartbeat and the usage-limit wake-up, and save it as off. Normal behavior resumes from the next message.
 - If session scope is already on when a task-scoped request arrives, nothing changes: it stays on after the task.
 
 In the ON line, say which scope applies: `Autonomous mode: ON (this session)` or `Autonomous mode: ON (until <task> is done)`.
@@ -82,8 +85,50 @@ When the mode is on and a usage limit stops agents or workflows (the error says 
 - Keep a short plan file in the session's scratchpad directory, so each heartbeat knows what's next.
 - If the limit is still in effect, the heartbeat does nothing and waits for the next fire.
 - Keep the computer awake (see above).
-- When the run is done or the mode turns off, delete the heartbeat with `CronDelete`, using `heartbeatCronId` from the state file.
+- When the run is done or the mode turns off, delete the heartbeat with `CronDelete`, using `heartbeatCronId` from the state file, and the usage-limit wake-up, using `resetWakeCronId`.
 - Tell agents to commit after each step, so a stop loses nothing.
+
+## Wake up when the 5-hour limit resets
+
+In the Claude desktop app, the main session schedules a wake-up for one minute after the 5-hour usage window resets, so work goes on as soon as the limit lifts. A subagent doesn't do this.
+
+### Check the window
+
+Check when work starts (the mode turns on with a task, or a new task arrives while it's on). After that, check at least once an hour while the mode is on: on a heartbeat fire, or between steps of long work once an hour has passed since the last check. Checking on every heartbeat fire is fine.
+
+1. Call `mcp__ccd_session_mgmt__get_usage`. In `plan.windows`, find the window labeled `5-hour limit` and read its `percentUsed` and `resetsAt`. If a weekly window is at `percentUsed` 100, use that window's `resetsAt` instead: the 5-hour reset won't free the session. When the 5-hour `percentUsed` is 90 or more, bring the plan file up to date and commit finished work, so the wake-up can pick up from there.
+2. Turn `resetsAt` into the wake-up time, the first whole minute at least one minute after it. This prints the cron in local time, then the UTC stamp for `resetWakeAt`:
+
+   ```bash
+   r="2026-11-30T03:40:00.492Z"   # resetsAt
+   s=${r%Z}; s=${s%%.*}
+   t=$(date -j -u -f %Y-%m-%dT%H:%M:%S "$s" +%s 2>/dev/null || date -u -d "$s" +%s)
+   w=$(( (t + 119) / 60 * 60 ))
+   date -r "$w" '+%-M %-H %-d %-m *' 2>/dev/null || date -d "@$w" '+%-M %-H %-d %-m *'
+   date -u -r "$w" +%Y-%m-%dT%H:%MZ 2>/dev/null || date -u -d "@$w" +%Y-%m-%dT%H:%MZ
+   ```
+
+3. Compare the stamp with `resetWakeAt` in the state file. Compare stamps, not raw `resetsAt` values: their milliseconds change from call to call.
+   - Same stamp: a wake-up is already set for this reset. Do nothing.
+   - No `resetWakeAt`, or a different stamp (the window moved): if `resetWakeCronId` is set, delete that job with `CronDelete`. Then call `CronCreate` with the cron from step 2, `recurring: false`, and the wake-up prompt below. Save the returned id as `resetWakeCronId` and the stamp as `resetWakeAt`.
+
+Skip the check, and rely on the heartbeat as before, when `get_usage` isn't available (the CLI and other surfaces), when its `plan.status` isn't `"ok"`, or when no `5-hour limit` window has a `resetsAt`. After `"unavailable"`, try again at the next check.
+
+The wake-up prompt, with the real paths filled in:
+
+```text
+session-kit: the 5-hour usage limit reset a minute ago. Resume the autonomous run. State file: <state file>. Plan file: <plan file>. Follow "When the wake-up fires" in <path of this SKILL.md>.
+```
+
+### When the wake-up fires
+
+1. The job is gone once it fires. Remove `resetWakeCronId` and `resetWakeAt` from the state file.
+2. If autonomous mode is off or the run is done, stop here.
+3. Read `workflow` in the state file:
+   - **Single-agent:** continue the interrupted work from where it stopped. The plan file and the conversation say where that was.
+   - **Multi-agent:** resume every agent that stopped on the usage limit with `SendMessage`, and every stopped workflow with `resumeFromRunId`. Never start a duplicate of anything still running.
+4. In either workflow, restart any background service the session relies on that has stopped: keep-awake, Discord or other listeners, dev servers, and the heartbeat if `CronList` no longer shows it. Record any new ids in the state file, then carry on with the work, or with coordinating it in multi-agent.
+5. Run "Check the window" again to schedule the wake-up for the next window. If the new window has no `resetsAt` yet, the next hourly check schedules it.
 
 ## Keep going when agents fail or stall
 
@@ -96,13 +141,13 @@ When the mode is on, a failed, crashed or stalled agent or workflow never ends t
 - Never start a duplicate of something still running.
 - Before restarting, read the error. If the same step fails the same way twice, change the approach instead of retrying it unchanged: a smaller task, a different brief, or a fix for the cause.
 - Note each restart and why in the plan file and in the "Decisions I made" list.
-- When the run is done, delete the heartbeat with `CronDelete`.
+- When the run is done, delete the heartbeat and the usage-limit wake-up with `CronDelete`.
 - Agents inherit the session's model and effort: leave out `model` and `effort` unless the user names one.
 
 ## After a summary of the chat or a resume
 
-- After a summary, keep-awake and the heartbeat are still running. Their ids are in the state file.
-- After a resume, background commands and heartbeats from before have stopped. If unattended work is still under way, start them again as described above and record the new ids. Do this without toggling the mode.
+- After a summary, keep-awake, the heartbeat and the usage-limit wake-up are still running. Their ids are in the state file.
+- After a resume, background commands, heartbeats and the usage-limit wake-up from before have stopped. If unattended work is still under way, start them again as described above and record the new ids. For the wake-up, drop the old `resetWakeCronId` and `resetWakeAt` and run "Check the window". Do this without toggling the mode.
 
 ## Recap format
 
@@ -123,6 +168,7 @@ Then clean up, using the ids in the state file:
 
 - Stop the keep-awake command with `TaskStop` (`keepAwakeTaskId`).
 - Delete the heartbeat with `CronDelete` (`heartbeatCronId`).
+- Delete the usage-limit wake-up with `CronDelete` (`resetWakeCronId`).
 - Save `"autonomous": { "on": false }`.
 
 If an id is missing, for example because a write failed, look for the task or the scheduled job in the conversation or with `CronList`, and stop it there.

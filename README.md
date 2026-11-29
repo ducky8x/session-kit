@@ -50,7 +50,7 @@ After a summary of the chat (compaction), a resume or a fork, the hook restates 
 | Command | What it does |
 | :- | :- |
 | `/session-kit:start` | Sets the session's workflow, autonomous mode and [cloud agents](#cloud-agents). Runs by itself at session start; run it again to change the setup. It also creates your rules file from the template when you ask. |
-| `/session-kit:autonomous-mode` | Turns autonomous mode on or off. Followed by a task, it turns it on for that task only. While it's on, Claude decides instead of asking, still stops for irreversible steps, lists the decisions it made, and keeps a Mac awake. In the desktop app, Claude doesn't end a turn on a next-step question or a new-session offer (a hook enforces this). It takes the step itself, or names it in the recap when the step needs you. |
+| `/session-kit:autonomous-mode` | Turns autonomous mode on or off. Followed by a task, it turns it on for that task only. While it's on, Claude decides instead of asking, still stops for irreversible steps, lists the decisions it made, and keeps a Mac awake. In the desktop app, Claude schedules a wake-up for one minute after the 5-hour usage limit resets, so stopped work and agents pick up again then. Also in the desktop app, Claude doesn't end a turn on a next-step question or a new-session offer (a hook enforces this). It takes the step itself, or names it in the recap when the step needs you. |
 | `/session-kit:load-context` | Reads every `.agentcontext` file in the current folder and its parents, plus the README each one points to. |
 | `/session-kit:create-context` | Writes a `.agentcontext` brief for the current project and keeps it out of git. |
 | `/session-kit:update-context` | Updates `.agentcontext` with what the session finished and what's left, and prunes stale lines. |
@@ -170,7 +170,7 @@ When everything is in order, it prints nothing. Removing a pattern from the list
 
 ## Where state lives
 
-Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`: the workflow, whether autonomous mode is on and for what scope, the ids of its keep-awake command and heartbeat, and the Cloud answer with whether cloud subagents turned out to be available. That file lets the setup survive a summary of the chat. The session-start hook deletes state files older than 30 days.
+Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`: the workflow, whether autonomous mode is on and for what scope, the ids of its keep-awake command, heartbeat and usage-limit wake-up, and the Cloud answer with whether cloud subagents turned out to be available. That file lets the setup survive a summary of the chat. The session-start hook deletes state files older than 30 days.
 
 ## Requirements
 

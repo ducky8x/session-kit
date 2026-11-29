@@ -158,7 +158,7 @@ main() {
             "${CLAUDE_PLUGIN_ROOT:-the session-kit plugin folder}/skills/start/cloud.md"
         fi
         if [ "$source" = resume ] && [ "$(json_bool "$(json_obj "$state" autonomous)" on)" = true ]; then
-          printf 'Background commands and heartbeats from before the resume have stopped. If unattended work is still under way, start keep-awake and the heartbeat again as described in %s, and record the new ids in the state file. Read that file rather than invoking the skill, which would toggle the mode.\n' \
+          printf 'Background commands, heartbeats and the usage-limit wake-up from before the resume have stopped. If unattended work is still under way, start keep-awake, the heartbeat and the usage-limit wake-up again as described in %s, and record the new ids in the state file. Read that file rather than invoking the skill, which would toggle the mode.\n' \
             "${CLAUDE_PLUGIN_ROOT:-the session-kit plugin folder}/skills/autonomous-mode/SKILL.md"
         fi
       elif [ "$source" = fork ]; then
