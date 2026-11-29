@@ -189,7 +189,9 @@ cat > "$(state_dir)/s-multi.json" <<'JSON'
     "on": true,
     "scope": "session",
     "keepAwakeTaskId": "b1",
-    "heartbeatCronId": "c1"
+    "heartbeatCronId": "c1",
+    "resetWakeCronId": "w1",
+    "resetWakeAt": "2026-11-04T14:41Z"
   },
   "updatedAt": "2026-11-04T10:00:00Z"
 }
@@ -202,17 +204,21 @@ expect_has "compact says not to toggle autonomous mode" "don't toggle autonomous
 expect_lacks "compact doesn't ask for the start skill" "$START_LINE"
 expect_has "compact prints the session id" "Session id: s-multi"
 expect_lacks "compact has no resume-only restart note" "have stopped"
+expect_lacks "compact doesn't restart the usage-limit wake-up" "usage-limit wake-up"
 
 echo '{"workflow":"single","autonomous":{"on":true,"scope":"task","task":"fix the \"build\""},"updatedAt":"x"}' > "$(state_dir)/s-task.json"
 run_hook "$SESSION_START" "$(start_input s-task resume)"
 expect_has "resume restates a task-scoped setup" 'Workflow: single-agent · Autonomous: ON (until fix the "build" is done)'
 expect_lacks "resume doesn't ask for the start skill" "$START_LINE"
 expect_has "resume with autonomous on notes stopped background work" "have stopped"
+expect_has "resume with autonomous on says the usage-limit wake-up stopped too" "usage-limit wake-up"
+expect_has "resume with autonomous on says to schedule the wake-up again" "keep-awake, the heartbeat and the usage-limit wake-up again"
 
 echo '{"workflow":"multi","autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-off.json"
 run_hook "$SESSION_START" "$(start_input s-off resume)"
 expect_has "resume restates autonomous off" "Workflow: multi-agent · Autonomous: OFF"
 expect_lacks "resume with autonomous off has no restart note" "have stopped"
+expect_lacks "resume with autonomous off doesn't mention the usage-limit wake-up" "usage-limit wake-up"
 
 run_hook "$SESSION_START" "$(start_input s-none compact)"
 expect_lacks "compact without a state file restates nothing" "Session setup (restored)"
