@@ -97,6 +97,14 @@ export function awayMinutes(config: Config): number {
   return Math.max(1, value);
 }
 
+/**
+ * `holdWhileAtComputer` from `config.json`: hold session posts while the user is at the computer, as the
+ * helper once did by default. Off unless it's `true`.
+ */
+export function holdWhileAtComputer(config: Config): boolean {
+  return config.holdWhileAtComputer === true;
+}
+
 export function saveConfig(paths: Paths, config: Config): void {
   ensurePrivateDir(paths.dir);
   writeFileAtomic(paths.config, `${JSON.stringify(config, null, 2)}\n`);

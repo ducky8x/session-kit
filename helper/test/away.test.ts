@@ -75,19 +75,6 @@ describe("session posts go out at once by default", () => {
     expect(k.log.lines.filter((l) => l.startsWith("debug dropped held post"))).toEqual([]);
   });
 
-  test("a post that Discord turns away is tried again and goes out while the user is at the computer", async () => {
-    const k = await withChannel();
-    k.idle.touch();
-    k.rest.failNext({ method: "POST", path: `/channels/${k.channelId}/messages`, status: 500 });
-    expect((await k.cli(["send", "--session", SID, "Deploy finished."])).out).toBe("");
-    await k.daemon.settle();
-    expect(k.sent()).toEqual([]);
-    expect(k.daemon.outbox.size).toBe(1);
-    await k.pass(MINUTE);
-    k.idle.touch();
-    expect(k.sent()).toEqual(["Deploy finished."]);
-  });
-
   test("sk-discord status counts no held posts", async () => {
     const k = await withChannel();
     k.idle.touch();

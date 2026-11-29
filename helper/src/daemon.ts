@@ -8,7 +8,7 @@ import {
   timingFromEnv,
 } from "./channels.ts";
 import type { Clock } from "./clock.ts";
-import { type Config, awayMinutes, batteryPollMinutes, loadConfig } from "./config.ts";
+import { type Config, awayMinutes, batteryPollMinutes, holdWhileAtComputer, loadConfig } from "./config.ts";
 import { GatewayClient, type GatewayState } from "./discord/gateway.ts";
 import { MISSING_ACCESS, RestClient, RestError, UNKNOWN_GUILD } from "./discord/rest.ts";
 import type { Logger } from "./log.ts";
@@ -93,8 +93,9 @@ export interface PostOptions {
   /** Comes back with each piece's `onPosted` and `onReleased`. */
   tag?: string;
   /**
-   * Goes out at once even while the user is at the computer: a reply to what they typed in Discord, or a post
-   * whose timing was already checked.
+   * Goes out at once even while the user is at the computer: a session's own post (unless
+   * `holdWhileAtComputer` is on), a reply to what they typed in Discord, or a post whose timing was already
+   * checked.
    */
   ungated?: boolean;
   /** The open item the post stands for (see `OutboxEntry.open`), such as `question:<id>` or `prompt:<session>`. */
@@ -766,6 +767,9 @@ export class Daemon {
    * A session posts in its channel. A session the helper does not know is registered first from what the
    * command sends along (its folder and entry point), so Discord turned on mid-session still works.
    *
+   * The post goes out at once, whether or not the user is at the computer. With `holdWhileAtComputer` on in
+   * `config.json`, it's held while they're there instead (see `post`).
+   *
    * With `prompt`, the post is a permission prompt or input dialog from the Notification hook: an open item that
    * goes out the first time the user is away, unless the session moves on first (see `settlePrompts`). A newer
    * one takes the place of one still held.
@@ -785,7 +789,7 @@ export class Daemon {
     this.settlePrompts(sessionId);
     const posted = prompt
       ? this.post(sessionId, body, { open: promptKey(sessionId), transcriptPath: optionalText(req.transcriptPath) })
-      : this.post(sessionId, body);
+      : this.post(sessionId, body, { ungated: !holdWhileAtComputer(this.config) });
     this.sessions.update(sessionId, (e) => {
       e.lastSendAt = this.deps.clock.now();
       if (done) e.doneAt = this.deps.clock.now();

@@ -9,7 +9,7 @@ export const OFF_MESSAGE = "Discord is off (/discord on to turn it on)";
 /** Registering an unknown session first can take a moment; the post itself is only queued. */
 export const SEND_TIMEOUT_MS = 10_000;
 
-/** What `send` prints when the post is held because the user is at the computer. */
+/** What `send` prints when the post is held because the user is at the computer (`holdWhileAtComputer` on). */
 export function heldLine(minutes: number): string {
   return `Held: you're at the computer. It goes out if you're away for ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.`;
 }
@@ -58,8 +58,9 @@ export interface SendDeps {
 }
 
 /**
- * `sk-discord send --session <id> [--done] "<text>"`: post in the session's channel. A post held while the
- * user is at the computer prints one line saying so.
+ * `sk-discord send --session <id> [--done] "<text>"`: post in the session's channel. It prints nothing unless
+ * `holdWhileAtComputer` is on and the post is held while the user is at the computer: then it prints one line
+ * saying so.
  * Exit 0 posted, queued or held, 1 error, 2 helper not running, 3 Discord off, 4 session not linked.
  */
 export async function sendCommand(args: readonly string[], deps: SendDeps): Promise<number> {
