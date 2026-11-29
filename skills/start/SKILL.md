@@ -1,11 +1,11 @@
 ---
 name: start
-description: Set up how this session runs, single-agent or multi-agent, autonomous or not, and cloud agents or not, save the choice, then work that way. The session-kit SessionStart hook asks for it at the start of every new session. Also use mid-session when the user types /start or asks to switch ("go multi-agent", "switch to single-agent", "turn autonomous on for the session", "turn cloud agents on"), or asks to create a rules file for session-kit.
+description: Set up how this session runs, single-agent or multi-agent, autonomous or not, cloud agents or not, and how far into the usage limits it may work, save the choice, then work that way. The session-kit SessionStart hook asks for it at the start of every new session. Also use mid-session when the user types /start or asks to switch ("go multi-agent", "switch to single-agent", "turn autonomous on for the session", "turn cloud agents on"), or asks to create a rules file for session-kit.
 ---
 
 # Start
 
-This skill sets three things for the session: the workflow (single-agent or multi-agent), whether it runs autonomously, and whether worker tasks may run as cloud agents. It saves them in a state file, so the setup survives a summary of the chat (compaction) and a resume.
+This skill sets three things for the session: the workflow (single-agent or multi-agent), whether it runs autonomously, whether worker tasks may run as cloud agents, and how much of the usage limits the session may spend. It saves them in a state file, so the setup survives a summary of the chat (compaction) and a resume.
 
 ## State file
 
@@ -18,6 +18,7 @@ The file holds one JSON object. A missing field means not set.
   "workflow": "multi",
   "autonomous": { "on": true, "scope": "session" },
   "cloud": { "on": true, "remote": "unknown" },
+  "usage": { "fiveHour": 98, "weekly": "daily", "weeklyTotal": 98, "remindAt": [80, 90] },
   "updatedAt": "2026-01-01T12:00:00Z"
 }
 ```
@@ -25,6 +26,8 @@ The file holds one JSON object. A missing field means not set.
 - `workflow` is `"single"` or `"multi"`. This skill owns it.
 - `autonomous` belongs to the `session-kit:autonomous-mode` skill, which adds the scope, the task and the ids of its background jobs. When you change `workflow` or `cloud`, keep the other fields as they are.
 - `cloud` is the Cloud answer. Yes writes `{ "on": true, "remote": "unknown" }` and No writes `{ "on": false }`. This skill owns `cloud.on`. `remote` says whether cloud subagents really run in the cloud in this session: `"unknown"` until the first cloud task reports back, then `"available"` or `"unavailable"`, set as `cloud.md` in this skill's folder describes.
+
+- `usage` is the Usage answer (see "Usage limits"). This skill owns it. `fiveHour` is the percent of the 5-hour window to stop at, or `null` for no stop. `weekly` is `"daily"` (a daily share of `weeklyTotal`), `"flat"` (stop at `weeklyTotal` percent) or `"none"`. `remindAt` lists the percents at which to remind the user. The autonomous-mode skill may add `reminded`, the reminders already sent for each window.
 
 To update the file, read it if it exists, change only your fields, set `updatedAt` to the current time, and write the whole object back. Use the Write tool with the absolute path from the hook, or a Bash heredoc:
 
@@ -47,7 +50,7 @@ Ask at the start of a new session, before acting on the user's first message. Sk
 
 ## How to ask
 
-Make one `AskUserQuestion` call with up to four questions: Workflow, Autonomous and Cloud every time, plus Discord when it hasn't been offered yet (see "Discord offer"). Don't mark any option "(Recommended)": this is the user's choice.
+Make one `AskUserQuestion` call with four questions: Workflow, Autonomous, Cloud and Usage. When Discord hasn't been offered yet (see "Discord offer"), ask it in a second `AskUserQuestion` call right after, since one call holds at most four questions. Don't mark any option "(Recommended)": this is the user's choice.
 
 1. Question "Which workflow should this session run on?", header "Workflow":
    - **Single-agent**: "One agent does all the work itself."
@@ -58,14 +61,20 @@ Make one `AskUserQuestion` call with up to four questions: Workflow, Autonomous 
 3. Question "Use cloud agents for worker tasks?", header "Cloud". Mark neither option as the default:
    - **No**: "Worker agents run on this computer."
    - **Yes**: "In multi-agent sessions, tasks that don't need this computer run as cloud subagents once Claude Code offers them; until then they run here."
-4. Only when the session-start hook printed `Discord: not offered yet.`: question "Set up Discord now?", header "Discord". Mark neither option as the default:
+4. Question "How far into the usage limits may this session work?", header "Usage". The first option is the default:
+   - **98% · daily share (Default)**: "Stop at 98% of the 5-hour window, and at today's share of 98% of the weekly limit, so the week's usage is spread over its days. Remind me at 80% and 90%."
+   - **98% · whole week**: "Stop at 98% of the 5-hour window and at 98% of the weekly limit, with no daily share. Remind me at 80% and 90%."
+   - **No stop**: "Work until a limit stops it. Remind me at 80% and 90%."
+
+   A typed answer (through Other) sets the numbers, for example "90% 5-hour, weekly 70% daily". Read the 5-hour stop, the weekly mode and total, and any reminder percents from it; anything it leaves out keeps the default.
+5. Only when the session-start hook printed `Discord: not offered yet.`, in a second call: question "Set up Discord now?", header "Discord". Mark neither option as the default:
    - **Yes**: "Set up a private Discord server where each session gets a channel for its updates and your replies. Runs after these questions."
    - **No**: "Don't set it up. You can turn it on later with /discord on."
 
 Then, in the same turn:
 
-1. Write the state file: `workflow`; `"autonomous": { "on": false }` if the Autonomous answer was No; and `cloud`, which is `{ "on": true, "remote": "unknown" }` if the Cloud answer was Yes and `{ "on": false }` if it was No.
-2. Say the result in one line, for example `Workflow: multi-agent · Autonomous: ON · Cloud agents: ON`.
+1. Write the state file: `workflow`; `"autonomous": { "on": false }` if the Autonomous answer was No; `usage` from the Usage answer (the default is `{ "fiveHour": 98, "weekly": "daily", "weeklyTotal": 98, "remindAt": [80, 90] }`, "whole week" sets `"weekly": "flat"`, "No stop" sets `"fiveHour": null, "weekly": "none"`); and `cloud`, which is `{ "on": true, "remote": "unknown" }` if the Cloud answer was Yes and `{ "on": false }` if it was No.
+2. Say the result in one line, for example `Workflow: multi-agent · Autonomous: ON · Cloud agents: ON · Usage: 98% 5-hour, daily share of 98% weekly`.
 3. If the Autonomous answer was Yes, invoke `session-kit:autonomous-mode`. That turns it on for the whole session.
 4. If a `.agentcontext` file exists in the current folder or any parent folder, invoke `session-kit:load-context`. It keeps its brief short when a request is waiting. To check:
 
@@ -94,7 +103,7 @@ On macOS, while `~/.claude/session-kit/discord/config.json` doesn't exist (Disco
 
 ## If the question goes unanswered
 
-When an answer timeout is set, an unanswered question closes by itself with a note that the user may be away from the keyboard. Treat that as no answer: use **Single-agent**, **Autonomous: ON** and **Cloud: No**, say so, and follow the steps above.
+When an answer timeout is set, an unanswered question closes by itself with a note that the user may be away from the keyboard. Treat that as no answer: use **Single-agent**, **Autonomous: ON**, **Cloud: No** and the default Usage, say so, and follow the steps above.
 
 ## Standing rule: an unanswered question means work autonomously
 
@@ -166,6 +175,37 @@ Reading files to plan or review is fine.
 
 When `cloud.on` is true in the state file, read `${CLAUDE_SKILL_DIR}/cloud.md` before the first dispatch. It says which tasks go to cloud agents, how to dispatch them, and how their work comes back. It also covers the pushes that cloud mode allows without asking: task branches and draft releases, never `main`.
 
+## Usage limits
+
+These rules hold in the main session for its whole life, whatever the workflow. They need `mcp__ccd_session_mgmt__get_usage` (the Claude desktop app). Without it, skip them and say once that usage stops are off in this surface.
+
+Check usage when work starts, then at least once an hour and before starting each large piece of work (a dispatch, a full test run). In `plan.windows`, read `percentUsed` and `resetsAt` of the `5-hour limit` window and of the `Weekly · all models` window.
+
+**Today's weekly share** (when `weekly` is `"daily"`): the weekly window spans 7 days but touches 8 calendar days when it doesn't reset at local midnight, since the reset day is split in two. Count the days in local time:
+
+- `days` = the number of calendar days the window touches: 8, or 7 when it resets at local midnight.
+- `day` = which of those calendar days today is, counting the day of the last reset as day 1.
+- Today's share = `weeklyTotal` ÷ `days` × `day`.
+
+Example: a window that resets Saturday 10 PM and a total of 98%. Saturday evening is day 1 (12.25%), Sunday is day 2 (24.5%), and the following Saturday is day 8 (98%).
+
+```bash
+r="2026-12-06T06:00:00Z"   # weekly resetsAt; the last reset was 7 days earlier
+s=${r%Z}; s=${s%%.*}; t=$(date -j -u -f %Y-%m-%dT%H:%M:%S "$s" +%s 2>/dev/null || date -u -d "$s" +%s)
+last=$((t - 7*86400)); d0=$(date -r $last +%Y-%m-%d 2>/dev/null || date -d @$last +%Y-%m-%d)
+mid=$(date -j -f "%Y-%m-%d %H:%M:%S" "$d0 00:00:00" +%s 2>/dev/null || date -d "$d0 00:00:00" +%s); [ "$(date -r $last +%H%M 2>/dev/null || date -d @$last +%H%M)" = 0000 ] && days=7 || days=8
+day=$(( ( $(date +%s) - mid ) / 86400 + 1 )); echo "days=$days day=$day"
+```
+
+**Stops.** Stop when the 5-hour `percentUsed` reaches `fiveHour`, or the weekly `percentUsed` reaches today's share (`"daily"`) or `weeklyTotal` (`"flat"`). To stop:
+
+1. Start nothing new. In multi-agent, tell running agents to commit and send their final report, and merge what's clean.
+2. Bring the plan file up to date and commit finished work.
+3. Say it in one line at the keyboard, and in Discord when it's on, with when work resumes.
+4. In an autonomous run, schedule a one-shot wake-up for when the stop lifts: the 5-hour reset plus one minute (see the autonomous-mode skill), or 00:01 local time tomorrow for a daily share. When it fires, check usage again and carry on only if no stop applies.
+
+**Reminders.** When the 5-hour or the weekly `percentUsed` first reaches a percent in `remindAt` (80 and 90 by default), tell the user in one line at the keyboard, and in Discord when it's on, with the window, the percent, its reset time and the stop that applies. Remind once per percent per window: keep `reminded` in `usage`, such as `{ "5h:2026-11-30T03:40Z": [80], "week:2026-12-06": [80, 90] }`, keyed by window and reset, and drop keys for windows that have reset.
+
 ## Keep working while a question is open
 
 An `AskUserQuestion` pauses your turn until it's answered or times out. Background agents and background commands keep running meanwhile.
@@ -178,7 +218,7 @@ An `AskUserQuestion` pauses your turn until it's answered or times out. Backgrou
 - The user asks to switch ("go multi-agent", "switch to single-agent"): update `workflow` in the state file and say the new setup in one line. Don't ask again.
 - The user asks to turn autonomous mode on or off: if the state file shows it already in that state, say so. Otherwise invoke `session-kit:autonomous-mode`, which updates the state file.
 - The user asks to turn cloud agents on or off ("turn cloud agents on", "turn cloud agents off"): set `cloud.on` in the state file and say the new setup in one line. Turning it on writes `{ "on": true, "remote": "unknown" }`, so the next cloud task checks again whether cloud subagents are available.
-- The user types `/start` (or `/session-kit:start`): if it comes with a setup ("/start multi-agent", "/start cloud on", "/start cloud off"), apply that. Otherwise ask the three questions again. Apply only what changed: invoke `session-kit:autonomous-mode` only when the answer differs from what the state file says, since each invocation flips it.
+- The user types `/start` (or `/session-kit:start`): if it comes with a setup ("/start multi-agent", "/start cloud on", "/start cloud off"), apply that. Otherwise ask the four questions again. Apply only what changed: invoke `session-kit:autonomous-mode` only when the answer differs from what the state file says, since each invocation flips it.
 
 ## After a resume, a fork or a summary of the chat
 

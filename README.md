@@ -33,13 +33,14 @@ claude --plugin-dir ./session-kit
 ## What happens when a session starts
 
 1. The SessionStart hook gives Claude the session id, the path of the session's state file and your rules file, and asks it to run `/session-kit:start` before anything else.
-2. The start skill asks up to four questions in one dialog:
+2. The start skill asks four questions in one dialog (Discord, when offered, comes in a second one):
    - **Workflow**: Single-agent (one agent does all the work) or Multi-agent (this agent plans, hands tasks to worker agents, reviews their results, and handles the repo and git).
    - **Autonomous**: No (Claude asks when a decision is yours) or Yes (Claude decides, notes each assumption, and keeps going).
    - **Cloud**: No (worker agents run on your computer) or Yes (in a multi-agent session, worker tasks that don't need your computer run as cloud subagents once Claude Code offers them, and on your computer until then). See [Cloud agents](#cloud-agents).
+   - **Usage**: how far into the usage limits the session may work. The default stops at 98% of the 5-hour window and at today's share of 98% of the weekly limit (98% ÷ 8 calendar days × which day it is, counted from the weekly reset), so a week's usage is spread over its days. You're reminded at 80% and 90%. Other choices: 98% of the whole week, no stop, or numbers you type. Needs the desktop app.
    - **Discord**, asked on macOS until you set Discord up or turn it down: Yes (Claude walks you through setting up a private Discord server with a channel for each session) or No (you can turn it on later with `/discord on`). See [Discord](#discord).
 
-   It skips what your first message already answers, and it doesn't ask in subagents or in print mode (`claude -p`). If you set `askUserQuestionTimeout` and nobody answers in time, it picks single-agent, autonomous mode on and cloud agents off, and it asks about Discord again in the next session.
+   It skips what your first message already answers, and it doesn't ask in subagents or in print mode (`claude -p`). If you set `askUserQuestionTimeout` and nobody answers in time, it picks single-agent, autonomous mode on, cloud agents off and the default usage stop, and it asks about Discord again in the next session.
 3. It saves the answers in the session's state file and prints one line, such as `Workflow: multi-agent · Autonomous: ON · Cloud agents: ON`.
 4. If a `.agentcontext` file exists in the current folder or a parent folder, it runs `/session-kit:load-context`. Then it starts on your request.
 
