@@ -120,7 +120,7 @@ The wake-up prompt, with the real paths filled in:
 session-kit: the 5-hour usage limit reset a minute ago. Resume the autonomous run. State file: <state file>. Plan file: <plan file>. Follow "When the wake-up fires" in <path of this SKILL.md>.
 ```
 
-At the same checks, apply "Usage limits" in the start skill (`${CLAUDE_PLUGIN_ROOT}/skills/start/SKILL.md`): its stops and reminders hold in autonomous runs too. A stop that waits for a daily weekly share schedules its own one-shot wake-up at 12:01 AM local time the next day, when the new day's share starts, and the paused work resumes with that share; record it the same way, as `resetWakeCronId` and `resetWakeAt`.
+At the same checks, apply "Usage limits" in the start skill (`${CLAUDE_PLUGIN_ROOT}/skills/start/SKILL.md`): its stops and reminders hold in autonomous runs too. A stop that waits for a daily weekly share schedules its own one-shot wake-up at 12:01 AM local time the next day, when the new day's share starts, and the paused work resumes with that share; record it the same way, as `resetWakeCronId` and `resetWakeAt`. While paused, the heartbeat and any 5-hour wake-up are deleted and the wake-up restarts them (see "Usage limits"), so `heartbeatCronId` is removed from the state file until then.
 
 ### When the wake-up fires
 
