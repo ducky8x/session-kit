@@ -8,14 +8,36 @@ import { DISCORD_MAX_TEXT, splitMessage } from "./split.ts";
 import { readJsonLines, writeFileAtomic } from "./state.ts";
 
 /**
- * What every post sends as `allowed_mentions`: nobody. The helper never @mentions the user, and mentions in the
- * text itself (@everyone, @here, roles, users) notify no one.
+ * What a post sends as `allowed_mentions` unless it's a ping: nobody. Mentions in the text itself (@everyone,
+ * @here, roles, users) notify no one.
  */
 export const NO_MENTIONS = { parse: [] as string[] };
 
-/** Turn a post into Discord messages: split to fit 2,000 characters. */
-export function buildPosts(text: string): string[] {
-  return splitMessage(text, DISCORD_MAX_TEXT);
+/** What Discord's `allowed_mentions` gets: who a post may notify. */
+export interface AllowedMentions {
+  parse: string[];
+  users?: string[];
+}
+
+/** A ping notifies the owner and nobody else, whatever else the text mentions. */
+export function allowedMentionsFor(entry: Pick<OutboxEntry, "ping">): AllowedMentions {
+  return entry.ping === undefined ? NO_MENTIONS : { parse: [], users: [entry.ping] };
+}
+
+/** The mention a ping post starts with. */
+export function mentionOf(userId: string): string {
+  return `<@${userId}> `;
+}
+
+/**
+ * Turn a post into Discord messages: split to fit 2,000 characters. With `pingId`, the first piece starts with
+ * an @mention of that user (the owner, for `send --ping`).
+ */
+export function buildPosts(text: string, o: { pingId?: string | null } = {}): string[] {
+  const mention = o.pingId ? mentionOf(o.pingId) : "";
+  const pieces = splitMessage(text, DISCORD_MAX_TEXT - mention.length);
+  if (mention !== "" && pieces.length > 0) pieces[0] = `${mention}${pieces[0]}`;
+  return pieces;
 }
 
 /** One post waiting for Discord, one line of `outbox.jsonl`. */
@@ -26,6 +48,11 @@ export interface OutboxEntry {
   /** A session id, or `control` for `#session-kit`. */
   target: string;
   content: string;
+  /**
+   * A ping (`send --ping`): the owner's user id. `content` starts with their @mention, and the post notifies
+   * them and nobody else. Without it, the post notifies no one.
+   */
+  ping?: string;
   /** A label the poster picks, handed back when the post goes out (to find the message again, say to edit it). */
   tag?: string;
   /** The post already met a deleted channel once; a second time drops it. */
@@ -111,7 +138,7 @@ export class Outbox {
   private checkAgain = false;
 
   constructor(private readonly d: OutboxDeps) {
-    this.queue = readJsonLines(d.file).filter(isEntry).map(withoutMention);
+    this.queue = readJsonLines(d.file).filter(isEntry).map(checkMention);
   }
 
   get size(): number {
@@ -358,7 +385,7 @@ export class Outbox {
       }
       try {
         const message = await this.d.rest.request<{ id: string }>("POST", `/channels/${channelId}/messages`, {
-          body: { content: entry.content, allowed_mentions: NO_MENTIONS },
+          body: { content: entry.content, allowed_mentions: allowedMentionsFor(entry) },
         });
         this.drop(entry);
         this.failures = 0;
@@ -409,11 +436,15 @@ function isEntry(value: unknown): value is OutboxEntry {
 }
 
 /**
- * An entry queued by an older helper may start with an @mention of the user, marked by `allowedMentions.users`.
- * The mention comes off, and so does the field.
+ * Check an entry read back from `outbox.jsonl`. A ping (`ping`) keeps its mention only if `content` starts
+ * with that user's mention; otherwise the field goes and the post notifies no one.
+ *
+ * An entry queued by an older helper may start with an automatic @mention of the user, marked by
+ * `allowedMentions.users`. The mention comes off, and so does the field.
  */
-function withoutMention(entry: OutboxEntry): OutboxEntry {
-  const { allowedMentions, ...rest } = entry as OutboxEntry & { allowedMentions?: { users?: unknown } };
+function checkMention(entry: OutboxEntry): OutboxEntry {
+  const { allowedMentions, ping, ...rest } = entry as OutboxEntry & { allowedMentions?: { users?: unknown } };
+  if (typeof ping === "string" && /^\d+$/.test(ping) && rest.content.startsWith(mentionOf(ping))) return { ...rest, ping };
   const pinged = Array.isArray(allowedMentions?.users) && allowedMentions.users.length > 0;
   return pinged ? { ...rest, content: rest.content.replace(/^<@!?\d+>\s*/, "") } : rest;
 }

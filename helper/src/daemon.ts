@@ -102,6 +102,8 @@ export interface PostOptions {
   open?: string;
   /** For a permission prompt: the session's transcript. */
   transcriptPath?: string | null;
+  /** @mention the owner in the first piece, so the post notifies them (`send --ping`). */
+  ping?: boolean;
 }
 
 export interface PostResult {
@@ -110,6 +112,8 @@ export interface PostResult {
   /** It was queued held. The first idle reading may still let it go at once (see `onReleased`). */
   held: boolean;
   entries: OutboxEntry[];
+  /** A ping was asked for and the owner is mentioned. False when `config.json` has no `ownerId`. */
+  pinged: boolean;
 }
 
 /** For this long after the owner writes in a session's channel, the session's posts go out at once. */
@@ -355,7 +359,8 @@ export class Daemon {
 
   /**
    * Queue a post for a session's channel (`target` is its session id) or for `#session-kit` (`control`),
-   * split to fit. It never @mentions anyone.
+   * split to fit. With `ping`, its first piece @mentions the owner and notifies them; any other post notifies
+   * no one.
    *
    * Unless it's `ungated`, the post is held while the user is at the computer (see `Outbox`): it goes out once
    * they've been away `awayMinutes`, and is dropped if they use the computer first, or, as an `open` item, goes
@@ -370,8 +375,12 @@ export class Daemon {
       ...(held && o.open !== undefined ? { open: o.open } : {}),
       ...(held && o.transcriptPath ? { transcriptPath: o.transcriptPath } : {}),
     };
-    const entries = this.outbox.enqueue(buildPosts(body).map((content) => ({ content, target, ...extra })));
-    return { pieces: entries.length, held, entries };
+    const pingId = o.ping === true ? this.config.ownerId : null;
+    if (o.ping === true && pingId === null) this.deps.log.warn("posting without a ping: config.json has no ownerId");
+    const entries = this.outbox.enqueue(
+      buildPosts(body, { pingId }).map((content, i) => ({ content, target, ...extra, ...(i === 0 && pingId ? { ping: pingId } : {}) })),
+    );
+    return { pieces: entries.length, held, entries, pinged: pingId !== null };
   }
 
   /** Minutes without keyboard or mouse input after which the user counts as away. */
@@ -782,14 +791,15 @@ export class Daemon {
     if (!(await this.adopt(sessionId, optionalText(req.entrypoint), optionalText(req.cwd)))) {
       throw new RequestError("not-linked", "This session has no Discord channel (only interactive sessions get one).");
     }
-    // `ping` from an older session or script is ignored: posts never @mention the user.
+    // `ping` (`send --ping`): the post @mentions the owner. Every other post notifies no one.
+    const ping = req.ping === true;
     const done = req.done === true;
     const prompt = req.prompt === true;
     // Either way, a permission prompt still held is moot: the session posted, or a newer prompt replaces it.
     this.settlePrompts(sessionId);
     const posted = prompt
       ? this.post(sessionId, body, { open: promptKey(sessionId), transcriptPath: optionalText(req.transcriptPath) })
-      : this.post(sessionId, body, { ungated: !holdWhileAtComputer(this.config) });
+      : this.post(sessionId, body, { ungated: !holdWhileAtComputer(this.config), ping });
     this.sessions.update(sessionId, (e) => {
       e.lastSendAt = this.deps.clock.now();
       if (done) e.doneAt = this.deps.clock.now();
@@ -804,7 +814,13 @@ export class Daemon {
     // The first idle reading says whether the post went out or is held. The Notification hook doesn't wait.
     if (posted.held && !prompt) await this.outbox.checked();
     const held = this.outbox.anyHeld(posted.entries);
-    return { queued: posted.pieces, online: this.online(), held, ...(held ? { awayMinutes: this.awayMinutes() } : {}) };
+    return {
+      queued: posted.pieces,
+      online: this.online(),
+      held,
+      ...(held ? { awayMinutes: this.awayMinutes() } : {}),
+      ...(ping && !posted.pinged ? { unpinged: true } : {}),
+    };
   }
 }
 

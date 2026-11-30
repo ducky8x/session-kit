@@ -3,6 +3,7 @@
 ## Unreleased
 
 - New skill, `/session-kit:handover`, writes a long task log for the next agent or session. It starts with the status checklist, then explains each open task in full: why it exists, where the code is, what to build, how to run it, traps, when it's done and who decides. It also covers orientation, decisions waiting on you and a start-of-shift checklist. It checks what the plan says against git and the code before writing, and keeps the file out of git.
+- `sk-discord send --ping` @mentions you again, so a post you asked to be pinged about notifies you even when the server isn't set to All Messages. Claude adds it only when you ask to be pinged or @mentioned; every other post still mentions no one. A ping post that waits in the queue, offline or held while you're at the computer, keeps its mention.
 
 ## 0.3.1 - 2026-11-29
 

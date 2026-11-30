@@ -15,7 +15,7 @@ import { installed, readUpdateFailure } from "./update.ts";
 export const INVITE_PERMISSIONS = 16 + 1024 + 2048 + 65536;
 
 export const NOTIFICATION_REMINDER =
-  "Keep Discord notifications on, and set this server to All Messages (server name > Notification Settings). The bot never @mentions you, so with any other setting its posts don't notify you.";
+  "Keep Discord notifications on, and set this server to All Messages (server name > Notification Settings). The bot @mentions you only when you ask a session to ping you, so with any other setting most posts don't notify you.";
 
 export const WELCOME = [
   "session-kit is connected. Every Claude Code session gets its own channel here, under Desktop, VS Code or CLI. A channel with no messages for a week moves to Archive, and after a month it's deleted.",

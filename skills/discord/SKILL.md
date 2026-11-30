@@ -103,10 +103,11 @@ When the session-start hook prints a `Discord:` line with a listener command, st
 
 ### When to post
 
-Post with `~/.claude/session-kit/bin/sk-discord send --session <id> "<text>"`. For longer text or text with quotes, pass `-` and give the text on stdin with a heredoc.
+Post with `~/.claude/session-kit/bin/sk-discord send --session <id> [--ping] "<text>"`. For longer text or text with quotes, pass `-` and give the text on stdin with a heredoc.
 
 - Post when a task finishes, when something fails or you're stuck, and when a long run ends. Never post frequent progress updates.
 - When the user asks to be told about something ("ping me when it's ready", "notify me", "let me know when the tests pass"), post in this session's channel when it happens, and tell them at the keyboard too. That post answers their request, so it doesn't count as a progress update. Write the request down in a file the session keeps, such as its plan or notes file, so it survives a summary of the chat.
+- When the user asks to be pinged or @mentioned ("ping me when it's done", "@ me when the tests pass"), add `--ping` to that post, and note the ping wherever you wrote the request down. The helper puts an @mention of them at the start, so Discord notifies them even if the server isn't set to All Messages. Post everything else without `--ping`: those posts mention no one. If `send` prints a line starting `Not pinged:`, `config.json` has no owner id and the post went out without the mention; tell the user at the keyboard once.
 - Add `--done` to the last post of a finished task. That stops the hourly check-ins.
 - Posts go out at once, whether or not the user is at the computer.
 - If the user set `holdWhileAtComputer` in `config.json`, the helper holds posts while they're at the computer, unless they wrote in this session's channel in the last 30 minutes. A held post goes out once they've been away 5 minutes and is dropped if they use the computer first. `send` then prints a line starting `Held:` and exits 0. That isn't an error: don't post it again, and tell the user at the keyboard as usual.
