@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 - 2026-11-30
 
 - A new start question, Agents, asked in multi-agent sessions, sets how many worker agents may run at once: 4 by default, or 2, 6, no cap or a number you type. Claude never runs more than that, starts the next queued task when one finishes, and keeps to it when autonomous mode resumes stopped agents. A first message such as "cap 3" answers it, `/start` changes it, and the restored setup after a summary or resume shows it, such as `Agents: 4 at once`.
 - New skill, `/session-kit:handover`, writes a long task log for the next agent or session. It starts with the status checklist, then explains each open task in full: why it exists, where the code is, what to build, how to run it, traps, when it's done and who decides. It also covers orientation, decisions waiting on you and a start-of-shift checklist. It checks what the plan says against git and the code before writing, and keeps the file out of git.
