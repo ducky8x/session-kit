@@ -81,7 +81,7 @@ When it turns on, in either scope, keep the computer from sleeping while work ru
 
 When the mode is on and a usage limit stops agents or workflows (the error says when the limit resets), don't end the run.
 
-- In the main session, keep a recurring heartbeat with `CronCreate` at an off-minute schedule such as `7,37 * * * *`, and save its id as `heartbeatCronId`. It normally starts when agent work begins (see the next section). If it isn't running yet when a limit hits, start it then. Its prompt names the plan file and what was stopped. On every fire, it resumes each stopped agent with `SendMessage`, or a stopped workflow with `resumeFromRunId`, instead of starting duplicates.
+- In the main session, keep a recurring heartbeat with `CronCreate` at an off-minute schedule such as `7,37 * * * *`, and save its id as `heartbeatCronId`. It normally starts when agent work begins (see the next section). If it isn't running yet when a limit hits, start it then. Its prompt names the plan file and what was stopped. On every fire, it resumes each stopped agent with `SendMessage`, or a stopped workflow with `resumeFromRunId`, instead of starting duplicates. In a multi-agent session it keeps to the agent cap (see "Stay within the agent cap").
 - Keep a short plan file in the session's scratchpad directory, so each heartbeat knows what's next.
 - If the limit is still in effect, the heartbeat does nothing and waits for the next fire.
 - Keep the computer awake (see above).
@@ -128,9 +128,18 @@ At the same checks, apply "Usage limits" in the start skill (`${CLAUDE_PLUGIN_RO
 2. If autonomous mode is off or the run is done, stop here.
 3. Read `workflow` in the state file:
    - **Single-agent:** continue the interrupted work from where it stopped. The plan file and the conversation say where that was.
-   - **Multi-agent:** resume every agent that stopped on the usage limit with `SendMessage`, and every stopped workflow with `resumeFromRunId`. Never start a duplicate of anything still running.
+   - **Multi-agent:** resume the agents that stopped on the usage limit with `SendMessage`, and every stopped workflow with `resumeFromRunId`, up to the agent cap (see "Stay within the agent cap"). Never start a duplicate of anything still running.
 4. In either workflow, restart any background service the session relies on that has stopped: keep-awake, Discord or other listeners, dev servers, and the heartbeat if `CronList` no longer shows it. Record any new ids in the state file, then carry on with the work, or with coordinating it in multi-agent.
 5. Run "Check the window" again to schedule the wake-up for the next window. If the new window has no `resetsAt` yet, the next hourly check schedules it.
+
+## Stay within the agent cap
+
+In a multi-agent session, `agentCap` in the state file is the most worker agents that may run at once (see "Multi-agent" in the start skill). `null` means no cap, and a multi-agent state file without the field means 4. Every heartbeat fire, wake-up and restart below keeps to it:
+
+- Count the agents still running first. A resumed agent and a fresh replacement each take a slot.
+- Resume or start agents only while the count is under the cap. Leave the rest stopped, with a note in the plan file, and resume them as slots free up.
+- Resume stopped agents before starting queued work: they hold commits and context that new agents don't.
+- When a slot frees up and nothing is stopped, start the next queued piece whose dependencies are met and whose files don't overlap a running agent's.
 
 ## Keep going when agents fail or stall
 
@@ -140,6 +149,7 @@ When the mode is on, a failed, crashed or stalled agent or workflow never ends t
 - On every fire, the heartbeat also checks for failures and stalls. It reads the plan file, then checks each agent or workflow listed there: task notifications, the workflow's `journal.jsonl`, and agent transcript files that stopped growing.
 - Resume a stopped agent with `SendMessage`. Resume a stopped workflow with the Workflow tool's `resumeFromRunId`; agents that already finished come back from cache.
 - If resuming fails, start a fresh agent whose brief says what was already committed.
+- Resume and restart within the agent cap (see "Stay within the agent cap").
 - Never start a duplicate of something still running.
 - Before restarting, read the error. If the same step fails the same way twice, change the approach instead of retrying it unchanged: a smaller task, a different brief, or a fix for the cause.
 - Note each restart and why in the plan file and in the "Decisions I made" list.
