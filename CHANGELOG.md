@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- New skill, `/session-kit:handover`, writes a long task log for the next agent or session. It starts with the status checklist, then explains each open task in full: why it exists, where the code is, what to build, how to run it, traps, when it's done and who decides. It also covers orientation, decisions waiting on you and a start-of-shift checklist. It checks what the plan says against git and the code before writing, and keeps the file out of git.
+
 ## 0.3.1 - 2026-11-29
 
 The first published build of 0.3.0: its release build stopped on helper tests that tried to update to 0.3.0 itself. Everything listed under 0.3.0 below ships in this release.
