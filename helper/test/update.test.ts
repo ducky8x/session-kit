@@ -6,6 +6,9 @@ import { type CliDeps, runCli } from "../src/main.ts";
 import { type Paths, pathsFor } from "../src/paths.ts";
 import { readUpdateFailure } from "../src/update.ts";
 import { VERSION } from "../src/version.ts";
+
+/** A version newer than any real release, so an update always has something to do. */
+const NEXT = "99.0.0";
 import { FakeProcessRunner } from "./fakes/fake-process.ts";
 import { tmpDir } from "./helpers/tmp.ts";
 
@@ -44,7 +47,7 @@ function setup(o: { files: Record<string, string | number> }) {
   writeFileSync(paths.bin, "old binary", { mode: 0o755 });
   const release = releaseServer(o.files);
   const runner = new FakeProcessRunner();
-  runner.on((cmd) => (cmd[0]?.endsWith("sk-discord.new") && cmd[1] === "--version" ? { code: 0, stdout: "0.3.0\n", stderr: "" } : undefined));
+  runner.on((cmd) => (cmd[0]?.endsWith("sk-discord.new") && cmd[1] === "--version" ? { code: 0, stdout: `${NEXT}\n`, stderr: "" } : undefined));
   const out: string[] = [];
   const err: string[] = [];
   const deps: CliDeps = {
@@ -68,12 +71,12 @@ function setup(o: { files: Record<string, string | number> }) {
   return { home, paths, runner, release, run };
 }
 
-const GOOD = "new binary for 0.3.0";
+const GOOD = `new binary for ${NEXT}`;
 
 function goodFiles(checksum = sha256(GOOD)): Record<string, string> {
   return {
-    "/ducky8x/session-kit/releases/download/v0.3.0/sk-discord-darwin-arm64": GOOD,
-    "/ducky8x/session-kit/releases/download/v0.3.0/checksums.txt": `${sha256("x64 build")}  sk-discord-darwin-x64\n${checksum}  sk-discord-darwin-arm64\n`,
+    [`/ducky8x/session-kit/releases/download/v${NEXT}/sk-discord-darwin-arm64`]: GOOD,
+    [`/ducky8x/session-kit/releases/download/v${NEXT}/checksums.txt`]: `${sha256("x64 build")}  sk-discord-darwin-x64\n${checksum}  sk-discord-darwin-arm64\n`,
   };
 }
 
@@ -84,7 +87,7 @@ function binary(paths: Paths): string {
 describe("sk-discord update", () => {
   test("a good download replaces the binary and restarts the helper", async () => {
     const h = setup({ files: goodFiles() });
-    const r = await h.run(["update", "--version", "0.3.0"]);
+    const r = await h.run(["update", "--version", NEXT]);
     expect(r.code).toBe(0);
     expect(binary(h.paths)).toBe(GOOD);
     expect(statSync(h.paths.bin).mode & 0o777).toBe(0o755);
@@ -93,34 +96,34 @@ describe("sk-discord update", () => {
       `${h.paths.bin}.new --version`,
       "/bin/launchctl kickstart -k gui/501/io.github.ducky8x.session-kit.discord",
     ]);
-    expect(loadConfig(h.paths).helperVersion).toBe("0.3.0");
+    expect(loadConfig(h.paths).helperVersion).toBe(NEXT);
     expect(readUpdateFailure(h.paths)).toBeNull();
-    expect(r.out).toContain("Updated the Discord helper to 0.3.0.");
+    expect(r.out).toContain(`Updated the Discord helper to ${NEXT}.`);
   });
 
   test("a bad checksum keeps the old binary and records update-failed", async () => {
     const h = setup({ files: goodFiles(sha256("something else")) });
-    const r = await h.run(["update", "--version", "0.3.0"]);
+    const r = await h.run(["update", "--version", NEXT]);
     expect(r.code).toBe(1);
     expect(binary(h.paths)).toBe("old binary");
     expect(existsSync(`${h.paths.bin}.new`)).toBe(false);
-    expect(readUpdateFailure(h.paths)).toMatchObject({ version: "0.3.0", reason: expect.stringContaining("checksum") });
+    expect(readUpdateFailure(h.paths)).toMatchObject({ version: NEXT, reason: expect.stringContaining("checksum") });
     expect(h.runner.commands).toEqual([]);
   });
 
   test("a failed download keeps the old binary and records update-failed", async () => {
     const h = setup({ files: {} });
-    const r = await h.run(["update", "--version", "0.3.0"]);
+    const r = await h.run(["update", "--version", NEXT]);
     expect(r.code).toBe(1);
     expect(r.err).toContain("404");
     expect(binary(h.paths)).toBe("old binary");
-    expect(readUpdateFailure(h.paths)?.version).toBe("0.3.0");
+    expect(readUpdateFailure(h.paths)?.version).toBe(NEXT);
   });
 
   test("a new binary that does not run is not installed", async () => {
     const h = setup({ files: goodFiles() });
     h.runner.prepend((cmd) => (cmd[1] === "--version" ? { code: 1, stdout: "", stderr: "killed" } : undefined));
-    const r = await h.run(["update", "--version", "0.3.0"]);
+    const r = await h.run(["update", "--version", NEXT]);
     expect(r.code).toBe(1);
     expect(binary(h.paths)).toBe("old binary");
   });
@@ -128,7 +131,7 @@ describe("sk-discord update", () => {
   test("a second update while one runs waits its turn by not starting at all", async () => {
     const h = setup({ files: goodFiles() });
     writeFileSync(h.paths.updateLock, JSON.stringify({ pid: process.pid, at: Date.now() }));
-    const r = await h.run(["update", "--version", "0.3.0"]);
+    const r = await h.run(["update", "--version", NEXT]);
     expect(r.code).toBe(0);
     expect(r.out).toContain("already running");
     expect(h.release.requests).toEqual([]);
@@ -138,7 +141,7 @@ describe("sk-discord update", () => {
   test("a lock left by a process that is gone is taken over", async () => {
     const h = setup({ files: goodFiles() });
     writeFileSync(h.paths.updateLock, JSON.stringify({ pid: 999_999_999, at: Date.now() }));
-    expect((await h.run(["update", "--version", "0.3.0"])).code).toBe(0);
+    expect((await h.run(["update", "--version", NEXT])).code).toBe(0);
     expect(binary(h.paths)).toBe(GOOD);
     expect(existsSync(h.paths.updateLock)).toBe(false);
   });

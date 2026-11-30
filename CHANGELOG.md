@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 - 2026-11-29
+
+The first published build of 0.3.0: its release build stopped on helper tests that tried to update to 0.3.0 itself. Everything listed under 0.3.0 below ships in this release.
+
+- The helper's update tests now update to a far-future version, so a release never stops on its own version number.
+
 ## 0.3.0 - 2026-11-29
 
 - A fourth start question, Usage, sets how far into the usage limits a session may work. The default stops at 98% of the 5-hour window and at a daily share of 98% of the weekly limit: 98% ÷ the calendar days the weekly window touches (8, since the reset day is split in two) × which day it is. Claude reminds you at 80% and 90% of either window, at the keyboard and in Discord. A stop finishes what's running, saves the plan, and schedules a wake-up for when it lifts: 12:01 AM for a daily share, when the new day's share resumes the paused work, or a minute after the 5-hour reset. While paused, only that wake-up and keep-awake stay: the heartbeat, other wake-ups and loggers are removed, and the wake-up restarts them before resuming. Discord, when offered, moves to a second question dialog. Needs the desktop app.
