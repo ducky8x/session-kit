@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-11-29
 
 - A fourth start question, Usage, sets how far into the usage limits a session may work. The default stops at 98% of the 5-hour window and at a daily share of 98% of the weekly limit: 98% ÷ the calendar days the weekly window touches (8, since the reset day is split in two) × which day it is. Claude reminds you at 80% and 90% of either window, at the keyboard and in Discord. A stop finishes what's running, saves the plan, and schedules a wake-up for when it lifts: 12:01 AM for a daily share, when the new day's share resumes the paused work, or a minute after the 5-hour reset. While paused, only that wake-up and keep-awake stay: the heartbeat, other wake-ups and loggers are removed, and the wake-up restarts them before resuming. Discord, when offered, moves to a second question dialog. Needs the desktop app.
 - In the desktop app, autonomous mode now wakes the session one minute after the 5-hour usage limit resets. Claude reads the reset time when work starts and every hour, keeps one wake-up scheduled for it, and moves it when the reset time moves. When it fires, a single-agent session picks up the interrupted work, and a multi-agent session resumes its stopped agents and background services. Outside the desktop app, the heartbeat resumes work as before.
