@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CONVERSATION_MS } from "../src/daemon.ts";
 import { couldNotWake } from "../src/inbound.ts";
 import { heldLine } from "../src/send.ts";
+import { OWNER_ID } from "./fakes/fake-rest.ts";
 import { SID, daemonKit } from "./helpers/daemon-kit.ts";
 import { inboundKit } from "./helpers/inbound-kit.ts";
 
@@ -126,6 +127,16 @@ describe("with holdWhileAtComputer on, posts wait while the user is at the compu
     expect(k.sent()).toEqual([]);
     await k.pass(30_000);
     expect(k.sent()).toEqual(["Finished the refactor."]);
+  });
+
+  test("a held --ping post keeps its ping when it goes out after 5 idle minutes", async () => {
+    const k = await holding();
+    k.idle.touch();
+    expect((await k.cli(["send", "--session", SID, "--ping", "Ready for review."])).out).toBe(`${heldLine(5)}\n`);
+    await k.pass(5 * MINUTE);
+    expect(k.sent()).toEqual([`<@${OWNER_ID}> Ready for review.`]);
+    const channelId = k.daemon.sessions.get(SID)!.channelId!;
+    expect(k.rest.posted(channelId)[0]!.allowed_mentions).toEqual({ parse: [], users: [OWNER_ID] });
   });
 
   test("a held post is dropped once the user uses the computer after it was made", async () => {

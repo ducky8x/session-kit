@@ -14,24 +14,30 @@ export function heldLine(minutes: number): string {
   return `Held: you're at the computer. It goes out if you're away for ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.`;
 }
 
-export const SEND_USAGE = 'usage: sk-discord send --session <id> [--done] "<text>"   ("-" reads the text from stdin)';
+/** What `send --ping` prints when `config.json` has no owner id to mention. The post still goes out. */
+export const NOT_PINGED = "Not pinged: config.json has no ownerId. The post went out without a ping.";
+
+export const SEND_USAGE = 'usage: sk-discord send --session <id> [--ping] [--done] "<text>"   ("-" reads the text from stdin)';
 
 export interface SendArgs {
   sessionId: string;
   /** The text, or "-" for stdin. */
   text: string;
   done: boolean;
+  /** @mention the owner so the post notifies them. */
+  ping: boolean;
 }
 
 /** Read `send`'s arguments. A string is an error message. */
 export function parseSendArgs(args: readonly string[]): SendArgs | string {
   let sessionId: string | null = null;
   let done = false;
+  let ping = false;
   const words: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    // Posts never @mention the user. `--ping` is still accepted, so older sessions and scripts keep working.
-    if (arg === "--ping") continue;
+    // `--ping` @mentions the owner, for when they asked to be pinged. Other posts notify no one.
+    if (arg === "--ping") ping = true;
     else if (arg === "--done") done = true;
     else if (arg === "--session") sessionId = args[++i] ?? null;
     else if (arg.startsWith("--session=")) sessionId = arg.slice("--session=".length);
@@ -44,7 +50,7 @@ export function parseSendArgs(args: readonly string[]): SendArgs | string {
   }
   if (!sessionId) return "--session <id> is required.";
   if (words.length !== 1) return "Give the text as one argument (quote it), or - to read it from stdin.";
-  return { sessionId, text: words[0]!, done };
+  return { sessionId, text: words[0]!, done, ping };
 }
 
 export interface SendDeps {
@@ -58,9 +64,10 @@ export interface SendDeps {
 }
 
 /**
- * `sk-discord send --session <id> [--done] "<text>"`: post in the session's channel. It prints nothing unless
- * `holdWhileAtComputer` is on and the post is held while the user is at the computer: then it prints one line
- * saying so.
+ * `sk-discord send --session <id> [--ping] [--done] "<text>"`: post in the session's channel, with `--ping` as
+ * an @mention of the owner that notifies them. It prints nothing unless `holdWhileAtComputer` is on and the
+ * post is held while the user is at the computer: then it prints one line saying so. `--ping` with no owner id
+ * in `config.json` posts without the mention and prints a warning.
  * Exit 0 posted, queued or held, 1 error, 2 helper not running, 3 Discord off, 4 session not linked.
  */
 export async function sendCommand(args: readonly string[], deps: SendDeps): Promise<number> {
@@ -82,11 +89,13 @@ export async function sendCommand(args: readonly string[], deps: SendDeps): Prom
         sessionId: parsed.sessionId,
         text,
         done: parsed.done,
+        ping: parsed.ping,
         cwd: deps.cwd,
         entrypoint: deps.env.CLAUDE_CODE_ENTRYPOINT ?? null,
       },
       { timeoutMs: SEND_TIMEOUT_MS },
     );
+    if (reply.unpinged === true) deps.err(`${NOT_PINGED}\n`);
     if (reply.held === true) deps.out(`${heldLine(typeof reply.awayMinutes === "number" ? reply.awayMinutes : DEFAULT_AWAY_MINUTES)}\n`);
     return SEND_EXIT.ok;
   } catch (error) {

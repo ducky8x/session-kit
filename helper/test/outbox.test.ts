@@ -275,6 +275,49 @@ describe("Outbox", () => {
   });
 });
 
+describe("Outbox ping posts", () => {
+  const OWNER = "300000000000000003";
+
+  test("a ping entry goes out with only the owner allowed, and a plain one with nobody", async () => {
+    const kit = await setup();
+    const channel = kit.fake.addChannel({ name: "work-cli" });
+    kit.channels.set("s1", channel.id);
+    kit.outbox.enqueue([
+      { target: "s1", content: `<@${OWNER}> Build done`, ping: OWNER },
+      { target: "s1", content: `plain, with <@${OWNER}> and @everyone typed by the session` },
+    ]);
+    kit.outbox.setOnline(true);
+    await kit.outbox.idle();
+    expect(kit.fake.posted(channel.id).map((m) => [m.content, m.allowed_mentions])).toEqual([
+      [`<@${OWNER}> Build done`, { parse: [], users: [OWNER] }],
+      [`plain, with <@${OWNER}> and @everyone typed by the session`, { parse: [] }],
+    ]);
+  });
+
+  test("a ping entry read back from the file after a restart keeps its mention", async () => {
+    const file = `${tmpDir()}/discord/outbox.jsonl`;
+    mkdirSync(dirname(file), { recursive: true });
+    const now = Date.now();
+    const queued = [
+      { id: "a1", at: now, target: "s1", content: `<@${OWNER}> Tests pass`, ping: OWNER },
+      // Not a real ping: the mention isn't at the start, so the field is dropped.
+      { id: "a2", at: now, target: "s1", content: `Tests pass, <@${OWNER}>`, ping: OWNER },
+      { id: "a3", at: now, target: "s1", content: "<@42> wrong id", ping: OWNER },
+    ];
+    writeFileSync(file, queued.map((e) => `${JSON.stringify(e)}\n`).join(""));
+    const kit = await setup({ file, clock: new FakeClock(now) });
+    const channel = kit.fake.addChannel({ name: "work-cli" });
+    kit.channels.set("s1", channel.id);
+    kit.outbox.setOnline(true);
+    await kit.outbox.idle();
+    expect(kit.fake.posted(channel.id).map((m) => [m.content, m.allowed_mentions])).toEqual([
+      [`<@${OWNER}> Tests pass`, { parse: [], users: [OWNER] }],
+      [`Tests pass, <@${OWNER}>`, { parse: [] }],
+      ["<@42> wrong id", { parse: [] }],
+    ]);
+  });
+});
+
 describe("Outbox holding posts while the user is at the computer", () => {
   async function online() {
     const kit = await setup();

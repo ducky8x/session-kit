@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildPosts } from "../src/outbound.ts";
-import { SEND_EXIT, parseSendArgs } from "../src/send.ts";
+import { NOT_PINGED, SEND_EXIT, parseSendArgs } from "../src/send.ts";
 import { HELPER_DOWN } from "../src/status.ts";
 import { OWNER_ID } from "./fakes/fake-rest.ts";
 import { SID, daemonKit } from "./helpers/daemon-kit.ts";
@@ -26,20 +26,29 @@ describe("buildPosts", () => {
     for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(2000);
     expect(pieces.join(" ").split(/\s+/).filter(Boolean)).toHaveLength(900);
   });
+
+  test("with a ping, the first piece starts with the owner's mention, and every piece still fits", () => {
+    expect(buildPosts("Done", { pingId: "111" })).toEqual(["<@111> Done"]);
+    const pieces = buildPosts("word ".repeat(900), { pingId: "111" });
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces[0]!.startsWith("<@111> ")).toBe(true);
+    for (const piece of pieces.slice(1)) expect(piece).not.toContain("<@");
+    for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(2000);
+  });
 });
 
 describe("parseSendArgs", () => {
   test("reads the session, the flags and the text", () => {
-    expect(parseSendArgs(["--session", SID, "--done", "hi there"])).toEqual({ sessionId: SID, text: "hi there", done: true });
-    expect(parseSendArgs([`--session=${SID}`, "-"])).toEqual({ sessionId: SID, text: "-", done: false });
+    expect(parseSendArgs(["--session", SID, "--done", "hi there"])).toEqual({ sessionId: SID, text: "hi there", done: true, ping: false });
+    expect(parseSendArgs([`--session=${SID}`, "-"])).toEqual({ sessionId: SID, text: "-", done: false, ping: false });
     expect(parseSendArgs(["hi"])).toBe("--session <id> is required.");
     expect(typeof parseSendArgs(["--session", SID, "two", "words"])).toBe("string");
     expect(typeof parseSendArgs(["--session", SID, "--loud", "x"])).toBe("string");
   });
 
-  test("--ping is still accepted, and changes nothing", () => {
-    expect(parseSendArgs(["--session", SID, "--ping", "--done", "hi there"])).toEqual({ sessionId: SID, text: "hi there", done: true });
-    expect(parseSendArgs(["--ping", "--session", SID, "hi"])).toEqual(parseSendArgs(["--session", SID, "hi"]));
+  test("--ping asks for a ping, anywhere among the options", () => {
+    expect(parseSendArgs(["--session", SID, "--ping", "--done", "hi there"])).toEqual({ sessionId: SID, text: "hi there", done: true, ping: true });
+    expect(parseSendArgs(["--ping", "--session", SID, "hi"])).toEqual({ sessionId: SID, text: "hi", done: false, ping: true });
   });
 });
 
@@ -58,21 +67,73 @@ describe("sk-discord send", () => {
     expect(k.rest.posted(k.control.id)).toHaveLength(0);
   });
 
-  test("--ping posts the text as it is, mentioning nobody", async () => {
+  test("--ping @mentions the owner, and allows only the owner to be notified", async () => {
     const k = await connectedWithSession();
     expect(await k.cli(["send", "--session", SID, "--ping", "Waiting for your OK"])).toEqual({ code: 0, out: "", err: "" });
     await waitFor(() => k.rest.posted(k.channelId).length === 1);
-    expect(k.rest.posted(k.channelId)[0]).toMatchObject({ content: "Waiting for your OK", allowed_mentions: { parse: [] } });
-    expect(k.rest.posted(k.channelId)[0]!.content).not.toContain(OWNER_ID);
+    const message = k.rest.posted(k.channelId)[0]!;
+    expect(message.content).toBe(`<@${OWNER_ID}> Waiting for your OK`);
+    expect(message.allowed_mentions).toEqual({ parse: [], users: [OWNER_ID] });
   });
 
-  test("a text with @everyone sends parse: [] and pings nobody", async () => {
+  test("--ping with @everyone or another user in the text still notifies only the owner", async () => {
     const k = await connectedWithSession();
-    expect((await k.cli(["send", "--session", SID, "hey @everyone and @here, <@&123> too"])).code).toBe(0);
+    expect((await k.cli(["send", "--session", SID, "--ping", "@everyone look, <@123> said so"])).code).toBe(0);
     await waitFor(() => k.rest.posted(k.channelId).length === 1);
     const message = k.rest.posted(k.channelId)[0]!;
-    expect(message.content).toBe("hey @everyone and @here, <@&123> too");
+    expect(message.content).toBe(`<@${OWNER_ID}> @everyone look, <@123> said so`);
+    expect(message.allowed_mentions).toEqual({ parse: [], users: [OWNER_ID] });
+  });
+
+  test("a long --ping post mentions the owner in its first piece only", async () => {
+    const k = await connectedWithSession();
+    const paragraphs = [0, 1, 2].map((n) => `Part ${n}. ${"detail ".repeat(200)}`.trim());
+    expect((await k.cli(["send", "--session", SID, "--ping", "-"], { stdin: paragraphs.join("\n\n") })).code).toBe(0);
+    await waitFor(() => k.rest.posted(k.channelId).length === 3);
+    const posted = k.rest.posted(k.channelId);
+    expect(posted[0]!.content).toBe(`<@${OWNER_ID}> ${paragraphs[0]}`);
+    expect(posted[0]!.allowed_mentions).toEqual({ parse: [], users: [OWNER_ID] });
+    for (const message of posted.slice(1)) {
+      expect(message.content).not.toContain("<@");
+      expect(message.allowed_mentions).toEqual({ parse: [] });
+    }
+  });
+
+  test("--ping with no owner id in config.json posts without a ping and says so", async () => {
+    const k = await connectedWithSession();
+    k.setConfig((c) => {
+      c.ownerId = null;
+    });
+    expect((await k.cli(["on"])).code).toBe(0);
+    await k.connected();
+    const r = await k.cli(["send", "--session", SID, "--ping", "Tests pass."]);
+    expect(r).toEqual({ code: 0, out: "", err: `${NOT_PINGED}\n` });
+    await waitFor(() => k.rest.posted(k.channelId).length === 1);
+    expect(k.rest.posted(k.channelId)[0]).toMatchObject({ content: "Tests pass.", allowed_mentions: { parse: [] } });
+    expect(k.log.lines.some((l) => l.startsWith("warn") && l.includes("ownerId"))).toBe(true);
+  });
+
+  test("a text with @everyone or a user mention sends parse: [] and pings nobody", async () => {
+    const k = await connectedWithSession();
+    expect((await k.cli(["send", "--session", SID, `hey @everyone and @here, <@&123> and <@123> and <@${OWNER_ID}> too`])).code).toBe(0);
+    await waitFor(() => k.rest.posted(k.channelId).length === 1);
+    const message = k.rest.posted(k.channelId)[0]!;
+    expect(message.content).toBe(`hey @everyone and @here, <@&123> and <@123> and <@${OWNER_ID}> too`);
     expect(message.allowed_mentions).toEqual({ parse: [] });
+  });
+
+  test("a --ping post queued while offline keeps its ping when it goes out", async () => {
+    const k = await connectedWithSession();
+    k.daemon.outbox.setOnline(false);
+    expect((await k.cli(["send", "--session", SID, "--ping", "Build done."])).code).toBe(0);
+    expect((await k.cli(["send", "--session", SID, "Plain note."])).code).toBe(0);
+    expect(k.daemon.outbox.size).toBe(2);
+    k.daemon.outbox.setOnline(true);
+    await waitFor(() => k.rest.posted(k.channelId).length === 2);
+    expect(k.rest.posted(k.channelId).map((m) => [m.content, m.allowed_mentions])).toEqual([
+      [`<@${OWNER_ID}> Build done.`, { parse: [], users: [OWNER_ID] }],
+      ["Plain note.", { parse: [] }],
+    ]);
   });
 
   test("- reads the text from stdin, and a long text goes out as ordered pieces", async () => {
@@ -176,8 +237,8 @@ describe("sk-discord send", () => {
   });
 });
 
-describe("no @mentions", () => {
-  test("no post or edit mentions the user, and every one sends allowed_mentions { parse: [] }", async () => {
+describe("no @mentions without --ping", () => {
+  test("no other post or edit mentions the user, and every one sends allowed_mentions { parse: [] }", async () => {
     const k = await inboundKit();
     k.claude.addInteractive(k.sessionId);
     const questions = [{ question: "Ship it?", header: "Ship", options: [{ label: "Yes", description: "" }, { label: "No", description: "" }] }];
@@ -185,7 +246,7 @@ describe("no @mentions", () => {
     expect((await k.cli(["hook", "pre-ask"], { stdin: JSON.stringify(ask) })).code).toBe(0);
     const prompt = { session_id: k.sessionId, cwd: "/work/session-kit", hook_event_name: "Notification", message: "Claude needs your permission to use Bash", notification_type: "permission_prompt" };
     expect((await k.cli(["hook", "notification"], { stdin: JSON.stringify(prompt) })).code).toBe(0);
-    expect((await k.cli(["send", "--session", k.sessionId, "--ping", "Blocked until you answer."])).code).toBe(0);
+    expect((await k.cli(["send", "--session", k.sessionId, "Blocked until you answer."])).code).toBe(0);
     await k.say("status");
     await k.clock.advance(31 * 60_000);
     await k.settle();
