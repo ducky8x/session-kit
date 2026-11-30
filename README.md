@@ -1,6 +1,6 @@
 # session-kit
 
-session-kit is a Claude Code plugin that sets up every session the same way. When a session starts, it asks whether one agent should do the work or coordinate worker agents, whether the session should run autonomously, and whether worker agents can run in the cloud. It also loads your standing rules into every session and subagent, and keeps a short per-project brief that new sessions read first. For a bigger task, it can work out a detailed spec with you and build it once you say go.
+session-kit is a Claude Code plugin that sets up every session the same way. When a session starts, it asks whether one agent should do the work or coordinate worker agents (and how many may run at once), whether the session should run autonomously, and whether worker agents can run in the cloud. It also loads your standing rules into every session and subagent, and keeps a short per-project brief that new sessions read first. For a bigger task, it can work out a detailed spec with you and build it once you say go.
 
 ## Install
 
@@ -33,15 +33,16 @@ claude --plugin-dir ./session-kit
 ## What happens when a session starts
 
 1. The SessionStart hook gives Claude the session id, the path of the session's state file and your rules file, and asks it to run `/session-kit:start` before anything else.
-2. The start skill asks four questions in one dialog (Discord, when offered, comes in a second one):
+2. The start skill asks four questions in one dialog. A second dialog follows for Agents in a multi-agent session and for Discord when it's offered:
    - **Workflow**: Single-agent (one agent does all the work) or Multi-agent (this agent plans, hands tasks to worker agents, reviews their results, and handles the repo and git).
    - **Autonomous**: No (Claude asks when a decision is yours) or Yes (Claude decides, notes each assumption, and keeps going).
    - **Cloud**: No (worker agents run on your computer) or Yes (in a multi-agent session, worker tasks that don't need your computer run as cloud subagents once Claude Code offers them, and on your computer until then). See [Cloud agents](#cloud-agents).
    - **Usage**: how far into the usage limits the session may work. The default stops at 98% of the 5-hour window and at today's share of 98% of the weekly limit (98% ÷ 8 calendar days × which day it is, counted from the weekly reset), so a week's usage is spread over its days. You're reminded at 80% and 90%. Other choices: 98% of the whole week, no stop, or numbers you type. Needs the desktop app.
+   - **Agents**, asked only when you pick Multi-agent: how many worker agents may run at once. Choices: 4 (the default), 2, 6, no cap, or a number you type. When an agent finishes, the next queued task takes its slot.
    - **Discord**, asked on macOS until you set Discord up or turn it down: Yes (Claude walks you through setting up a private Discord server with a channel for each session) or No (you can turn it on later with `/discord on`). See [Discord](#discord).
 
-   It skips what your first message already answers, and it doesn't ask in subagents or in print mode (`claude -p`). If you set `askUserQuestionTimeout` and nobody answers in time, it picks single-agent, autonomous mode on, cloud agents off and the default usage stop, and it asks about Discord again in the next session.
-3. It saves the answers in the session's state file and prints one line, such as `Workflow: multi-agent · Autonomous: ON · Cloud agents: ON`.
+   It skips what your first message already answers, and it doesn't ask in subagents or in print mode (`claude -p`). If you set `askUserQuestionTimeout` and nobody answers in time, it picks single-agent, autonomous mode on, cloud agents off and the default usage stop, and it asks about Discord again in the next session. An unanswered Agents question picks 4.
+3. It saves the answers in the session's state file and prints one line, such as `Workflow: multi-agent · Agents: 4 at once · Autonomous: ON · Cloud agents: ON`.
 4. If a `.agentcontext` file exists in the current folder or a parent folder, it runs `/session-kit:load-context`. Then it starts on your request.
 
 After a summary of the chat (compaction), a resume or a fork, the hook restates the saved setup instead of asking again. To change the setup mid-session, run `/session-kit:start` or say something like "switch to single-agent".
@@ -50,7 +51,7 @@ After a summary of the chat (compaction), a resume or a fork, the hook restates 
 
 | Command | What it does |
 | :- | :- |
-| `/session-kit:start` | Sets the session's workflow, autonomous mode and [cloud agents](#cloud-agents). Runs by itself at session start; run it again to change the setup. It also creates your rules file from the template when you ask. |
+| `/session-kit:start` | Sets the session's workflow, how many worker agents run at once, autonomous mode and [cloud agents](#cloud-agents). Runs by itself at session start; run it again to change the setup. It also creates your rules file from the template when you ask. |
 | `/session-kit:autonomous-mode` | Turns autonomous mode on or off. Followed by a task, it turns it on for that task only. While it's on, Claude decides instead of asking, still stops for irreversible steps, lists the decisions it made, and keeps a Mac awake. In the desktop app, Claude schedules a wake-up for one minute after the 5-hour usage limit resets, so stopped work and agents pick up again then. Also in the desktop app, Claude doesn't end a turn on a next-step question or a new-session offer (a hook enforces this). It takes the step itself, or names it in the recap when the step needs you. |
 | `/session-kit:load-context` | Reads every `.agentcontext` file in the current folder and its parents, plus the README each one points to. |
 | `/session-kit:create-context` | Writes a `.agentcontext` brief for the current project and keeps it out of git. |

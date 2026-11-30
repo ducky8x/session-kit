@@ -38,6 +38,15 @@ json_obj() {
     head -n 1
 }
 
+# json_cap <flattened json>: print the agentCap value, a whole number or
+# null, if set. A key written inside a string value is escaped (\"agentCap\"),
+# so only a quote with no backslash before it counts.
+json_cap() {
+  printf '%s' "$1" |
+    sed -n -E 's/(^|.*[^\\])"agentCap"[[:space:]]*:[[:space:]]*(null|[0-9]+)[[:space:]]*[,}].*/\2/p' |
+    head -n 1
+}
+
 file_size() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
 
 print_rules() {
@@ -60,11 +69,13 @@ print_rules() {
   fi
 }
 
-# describe_setup <state file>: one line such as
-# "Workflow: multi-agent · Autonomous: ON (this session) · Cloud agents: ON".
-# The cloud part is left out when the file has no cloud object.
+# describe_setup <state file>: one line such as "Workflow: multi-agent ·
+# Agents: 4 at once · Autonomous: ON (this session) · Cloud agents: ON".
+# The agents part shows only for a multi-agent session with an agentCap of
+# a positive whole number or null; the cloud part is left out when the file
+# has no cloud object.
 describe_setup() {
-  local state auto cloud workflow on scope task w a c=""
+  local state auto cloud workflow on scope task cap w a g="" c=""
   state=$(tr '\n\r\t' '   ' < "$1" 2>/dev/null)
   workflow=$(json_str "$state" workflow)
   # "on" is a key in both objects, so read each one inside its own object.
@@ -78,6 +89,14 @@ describe_setup() {
     multi) w="multi-agent" ;;
     *) w="not set" ;;
   esac
+  if [ "$workflow" = multi ]; then
+    cap=$(json_cap "$state")
+    case $cap in
+      null) g=" · Agents: no cap" ;;
+      '' | 0*) ;;
+      *) g=" · Agents: $cap at once" ;;
+    esac
+  fi
   if [ "$on" = true ]; then
     if [ "$scope" = task ]; then
       if [ -n "$task" ]; then
@@ -101,7 +120,7 @@ describe_setup() {
       c=" · Cloud agents: ON"
     fi
   fi
-  printf 'Workflow: %s · Autonomous: %s%s' "$w" "$a" "$c"
+  printf 'Workflow: %s%s · Autonomous: %s%s' "$w" "$g" "$a" "$c"
 }
 
 # print_hook <hook input> <script> [arguments...]: run another session-kit

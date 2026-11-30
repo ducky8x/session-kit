@@ -296,6 +296,47 @@ run_hook "$SESSION_START" "$(start_input s-c-braces resume)"
 expect_line "a task with braces in it restates as before" "$RESTORED Workflow: single-agent · Autonomous: ON (until fix {x} in the parser is done)"
 expect_has "resume with a braced task and autonomous on prints the keep-awake note" "have stopped"
 
+echo "== session-start: agent cap"
+cat > "$(state_dir)/s-a-four.json" <<'JSON'
+{
+  "workflow": "multi",
+  "agentCap": 4,
+  "autonomous": { "on": false },
+  "cloud": { "on": false },
+  "updatedAt": "2026-11-30T10:00:00Z"
+}
+JSON
+run_hook "$SESSION_START" "$(start_input s-a-four compact)"
+expect_status0 "agent cap 4 exits 0"
+expect_line "agent cap 4 restates Agents: 4 at once after the workflow" "$RESTORED Workflow: multi-agent · Agents: 4 at once · Autonomous: OFF · Cloud agents: OFF"
+
+echo '{"workflow":"multi","autonomous":{"on":true,"scope":"session"},"agentCap":null,"updatedAt":"x"}' > "$(state_dir)/s-a-null.json"
+run_hook "$SESSION_START" "$(start_input s-a-null compact)"
+expect_line "agent cap null restates Agents: no cap" "$RESTORED Workflow: multi-agent · Agents: no cap · Autonomous: ON (this session)"
+
+echo '{"workflow":"multi","autonomous":{"on":false},"cloud":{"on":true,"remote":"unknown"},"updatedAt":"x"}' > "$(state_dir)/s-a-missing.json"
+run_hook "$SESSION_START" "$(start_input s-a-missing compact)"
+expect_line "no agentCap field restates the setup as before" "$RESTORED Workflow: multi-agent · Autonomous: OFF · Cloud agents: ON"
+expect_lacks "no agentCap field restates no Agents text" "Agents:"
+
+echo '{"workflow":"multi","agentCap":12,"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-a-typed.json"
+run_hook "$SESSION_START" "$(start_input s-a-typed resume)"
+expect_line "a typed agent cap of 12 restates Agents: 12 at once" "$RESTORED Workflow: multi-agent · Agents: 12 at once · Autonomous: OFF"
+
+echo '{"workflow":"single","agentCap":4,"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-a-single.json"
+run_hook "$SESSION_START" "$(start_input s-a-single compact)"
+expect_line "a single-agent session restates no agent cap" "$RESTORED Workflow: single-agent · Autonomous: OFF"
+
+echo '{"workflow":"multi","agentCap":2,"autonomous":{"on":true,"scope":"task","task":"set \"agentCap\":9 in the config"},"updatedAt":"x"}' > "$(state_dir)/s-a-quoted.json"
+run_hook "$SESSION_START" "$(start_input s-a-quoted compact)"
+expect_line "agentCap quoted in the task text doesn't replace the real cap" "$RESTORED Workflow: multi-agent · Agents: 2 at once · Autonomous: ON (until set \"agentCap\":9 in the config is done)"
+
+for bad in '"lots"' 0 -3 '4.5' true; do
+  echo '{"workflow":"multi","agentCap":'"$bad"',"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-a-bad.json"
+  run_hook "$SESSION_START" "$(start_input s-a-bad compact)"
+  expect_line "an agentCap of $bad restates no Agents part" "$RESTORED Workflow: multi-agent · Autonomous: OFF"
+done
+
 TEST_PLUGIN_ROOT="$TMP_ROOT/plugin-root"
 run_hook "$SESSION_START" "$(start_input s-c-unknown compact)"
 expect_line "the Cloud agent rules line uses CLAUDE_PLUGIN_ROOT" "Cloud agent rules: $TMP_ROOT/plugin-root/skills/start/cloud.md (read it before dispatching)."
