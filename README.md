@@ -88,7 +88,7 @@ Ask Claude to set up a task list ("set up a task list", "make a progress file"),
 
 Both files are kept out of git through the clone's private exclude file, the same way task specs are.
 
-Every open item is either queued or waiting on you. Claude starts queued items on its own, in order, as agent slots free up, including after a usage-limit wake-up. Items waiting on you (your go, your answers, or you at the keyboard for brainstorm questions) never start by themselves, autonomous mode included.
+Every open item is either queued or waiting on you. Claude starts queued items on its own, in order, as agent slots free up, including after a usage-limit wake-up. Items waiting on you (your OK, your answer, or you at the keyboard for brainstorm questions) never start by themselves, autonomous mode included. Each one says what it needs from you in a few words, such as "needs your OK to push" or "needs your answer: SQLite or Postgres?", and every row fits on one line: a task name over 32 characters or a detail over 40 is cut short.
 
 - "add X to the list" adds an item, decides whether it's queued or waits on you, and confirms in one line.
 - "checklist me", "status" or "what's queued" gets the checklist: done, in progress with a percent and a bar, and not started, split into queued and waiting on you.

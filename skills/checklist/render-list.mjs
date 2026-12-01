@@ -33,6 +33,11 @@ const text = (v) => (v == null ? "" : String(v)).replace(/\s+/g, " ").trim();
 // Width in characters, not UTF-16 units.
 const width = (s) => [...s].length;
 const pad = (s, w) => s + " ".repeat(Math.max(0, w - width(s)));
+// The most characters a task or its detail may show, so each row fits on one line. Longer text is cut and ends
+// in "…".
+const MAX_TITLE = 32;
+const MAX_DETAIL = 40;
+const cut = (s, max) => (width(s) <= max ? s : [...s].slice(0, max - 1).join("").trimEnd() + "…");
 
 // bar(60) is "██████░░░░ 60%": ten cells, one filled per 10%, rounded down.
 function bar(progress) {
@@ -94,7 +99,7 @@ function render(list) {
       rows.push({
         mark: group.mark,
         queued: group.status === "queued",
-        cells: [group.label(owner), text(item.id), text(item.title), text(item.detail), progress],
+        cells: [group.label(owner), text(item.id), cut(text(item.title), MAX_TITLE), cut(text(item.detail), MAX_DETAIL), progress],
       });
     }
   }
