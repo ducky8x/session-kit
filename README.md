@@ -57,6 +57,7 @@ After a summary of the chat (compaction), a resume or a fork, the hook restates 
 | `/session-kit:create-context` | Writes a `.agentcontext` brief for the current project and keeps it out of git. |
 | `/session-kit:update-context` | Updates `.agentcontext` with what the session finished and what's left, and prunes stale lines. |
 | `/session-kit:handover` | Writes a long handover task log: a done / in progress / not started checklist, then a detailed section per open task, so a new agent or session can carry on without this one's memory. |
+| `/session-kit:checklist` | Keeps the project's task queue and status checklist in `.list.json`, rendered to `.list.md` for reading. Queued items start on their own, in order and within the agent cap; items waiting on you never do. Ask "checklist me" for status, or "add X to the list". See [Task list](#task-list). |
 | `/session-kit:brainstorm` | Plans a task with you before building it. Claude researches the project, asks rounds of questions, writes a spec to `.task/<name>.md`, and starts building only when you say go. |
 | `/session-kit:discord` | Connects your sessions to Discord (macOS only). `on` sets it up or turns it back on, `off` turns it off, `status` says what's wrong if it isn't working, and `update` reinstalls the helper. See [Discord](#discord). |
 
@@ -77,6 +78,24 @@ Ask Claude to brainstorm, plan or spec out a task ("let's brainstorm the export 
 The questions and the go-ahead run even when autonomous mode is on. Autonomous mode applies to the work after the go. If a round of questions goes unanswered, Claude takes the defaults, marks them as unanswered in the spec's Decisions log, and finishes the spec, but it still waits for your go before building anything.
 
 Each spec has a status (drafting, awaiting go-ahead, approved, in progress, done). When `/session-kit:load-context` briefs you on a project, it names the specs that aren't done yet.
+
+## Task list
+
+Ask Claude to set up a task list ("set up a task list", "make a progress file"), and it keeps the session's queue and status checklist in two files at the top of the project:
+
+- `.list.json` holds the list: every item with its status, number, title, details and progress, plus a short summary (main's commit, the last full test run, what's running, the agent cap, the next wake-up). Claude updates it after every change. A desktop-app pane can read the same file.
+- `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. The skill's renderer, `skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
+
+Both files are kept out of git through the clone's private exclude file, the same way task specs are.
+
+Every open item is either queued or waiting on you. Claude starts queued items on its own, in order, as agent slots free up, including after a usage-limit wake-up. Items waiting on you (your go, your answers, or you at the keyboard for brainstorm questions) never start by themselves, autonomous mode included.
+
+- "add X to the list" adds an item, decides whether it's queued or waits on you, and confirms in one line.
+- "checklist me", "status" or "what's queued" gets the checklist: done, in progress with a percent and a bar, and not started, split into queued and waiting on you.
+- "this is fixed already" makes Claude check git, the code or the releases before it checks the item off.
+- With [Discord](#discord) on, each item checked off posts one line and the full checklist, with an @mention of you.
+
+When a session starts in a folder with a `.list.json`, the session-start hook tells Claude, so the queue carries over to new sessions, resumes and summaries of the chat. `/session-kit:handover` builds its checklist from the same list.
 
 ## Cloud agents
 
@@ -179,19 +198,21 @@ Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`
 
 - bash and standard tools (`sed`, `awk`, `grep`, `find`, `tr`, `wc`). The hooks don't need python3 or jq. On Windows, the hooks need Git Bash.
 - git, for [keeping workflow files out of git](#keeping-workflow-files-out-of-git). Without it, that check does nothing.
+- Node, for the [task list](#task-list)'s rendered `.list.md`. Without it, Claude keeps `.list.json` current and skips the rendered file.
 - Keep-awake in autonomous mode uses `caffeinate`, so it only works on macOS. On other systems autonomous mode runs without it and says so.
 
 ## Running the tests
 
 ```bash
 bash tests/test-hooks.sh
+bash tests/test-checklist.sh
 ```
 
-The tests run each hook with a temporary `HOME`, so they never touch your real `~/.claude`. Git in the tests reads only that `HOME`'s config and skips the system config, so your git settings and global ignore file aren't touched either. The tests use python3 to check the JSON that the subagent hook and the autonomous-mode guard print, and git to set up test repos.
+The first file tests the hooks, the second the task list renderer; it needs Node and skips its tests without it. The tests run each hook with a temporary `HOME`, so they never touch your real `~/.claude`. Git in the tests reads only that `HOME`'s config and skips the system config, so your git settings and global ignore file aren't touched either. The tests use python3 to check the JSON that the subagent hook and the autonomous-mode guard print, and git to set up test repos.
 
 ## If you already have your own versions
 
-- **Skills with the same names** in `~/.claude/skills` (`start`, `autonomous-mode`, `load-context`, `create-context`, `update-context`, `handover`, `brainstorm`, `discord`): remove or rename them. Otherwise both copies load, Claude sees two skills for the same job, and the bare `/name` runs your copy.
+- **Skills with the same names** in `~/.claude/skills` (`start`, `autonomous-mode`, `load-context`, `create-context`, `update-context`, `handover`, `checklist`, `brainstorm`, `discord`): remove or rename them. Otherwise both copies load, Claude sees two skills for the same job, and the bare `/name` runs your copy.
 - **SessionStart or SubagentStart hooks** in `~/.claude/settings.json` that ask setup questions or inject a rules file: remove them. Plugin hooks run alongside the hooks in your settings, so you'd get both. Move your rules into `~/.claude/session-kit/rules.md`.
 
 ## Reporting issues

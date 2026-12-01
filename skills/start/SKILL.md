@@ -175,7 +175,7 @@ How to manage:
 - Agents inherit the session's model and effort: leave out `model` and `effort` on Agent calls unless the user names one.
 - Keep to the agent cap, `agentCap` in the state file:
   - Never have more than `agentCap` worker agents running at once, cloud agents included. An agent counts as running from its dispatch until its final report, and one you resume with `SendMessage` counts again. `null` means no cap. A multi-agent state file without the field, from an older session, means the default, 4.
-  - When an agent finishes, fill its slot from the queue: the next piece whose dependencies are met and whose files don't overlap a running agent's.
+  - When an agent finishes, fill its slot from the queue: the next piece whose dependencies are met and whose files don't overlap a running agent's. When the project keeps a task list (`.list.json`, see `session-kit:checklist`), that list is the queue, and items waiting on the user never start on their own.
   - The overlap guidance below still applies inside the cap: keep every slot busy while independent work is queued, and when more pieces are ready than there are free slots, start first the ones that unblock the most other work.
   - A cap the user lowers mid-session stops no running agent. Let them finish, and start new ones only once the count is under the new cap.
 - Overlap the work so several agents are busy at once:
@@ -216,7 +216,7 @@ day=$(( ( $(date +%s) - mid ) / 86400 + 1 )); echo "days=$days day=$day"
 **Stops.** Stop when the 5-hour `percentUsed` reaches `fiveHour`, or the weekly `percentUsed` reaches today's share (`"daily"`) or `weeklyTotal` (`"flat"`). To stop:
 
 1. Start nothing new. In multi-agent, tell running agents to commit and send their final report, and merge what's clean.
-2. Bring the plan file up to date and commit finished work.
+2. Bring the plan file, and the project's task list if it keeps one (`session-kit:checklist`), up to date and commit finished work.
 3. Say it in one line at the keyboard, and in Discord when it's on, with when work resumes.
 4. Schedule a one-shot `CronCreate` wake-up (`recurring: false`) for when the stop lifts, and say the time in step 3:
    - **Daily weekly share:** 12:01 AM local time the next day (cron `1 0 <day> <month> *`). At midnight the new day's share starts, and the paused work picks up with it.
@@ -224,7 +224,7 @@ day=$(( ( $(date +%s) - mid ) / 86400 + 1 )); echo "days=$days day=$day"
 
    Then clear out the background jobs that only matter while work runs, since a pause makes them useless: delete the heartbeat and any other recurring check-in (`CronDelete`), delete any wake-up for a stop that isn't the one holding the session (a 5-hour wake-up during a daily-share pause, for example), and stop loggers and watchers that only track running work. Keep keep-awake, so the wake-up fires on time, plus listeners for the user's messages and servers the user uses. Write in the wake-up's prompt what to restart, and save the paused state in the state file. There's then one job left: the wake-up.
 
-   When it fires, check usage again. If no stop applies, resume the paused work with the new share: first restart the jobs the pause removed (the heartbeat, loggers, the next 5-hour wake-up), then resume the work: a single-agent session continues where it stopped; a multi-agent session resumes the agents it told to stop and starts the queued work, never running more than `agentCap` worker agents at once. If a stop still applies, schedule the next wake-up the same way.
+   When it fires, check usage again. If no stop applies, resume the paused work with the new share: first restart the jobs the pause removed (the heartbeat, loggers, the next 5-hour wake-up), then resume the work: a single-agent session continues where it stopped; a multi-agent session resumes the agents it told to stop and starts the queued work, never running more than `agentCap` worker agents at once. Queued work comes from the project's `.list.json` when it has one. If a stop still applies, schedule the next wake-up the same way.
 
 **Reminders.** When the 5-hour or the weekly `percentUsed` first reaches a percent in `remindAt` (80 and 90 by default), tell the user in one line at the keyboard, and in Discord when it's on, with the window, the percent, its reset time and the stop that applies. Remind once per percent per window: keep `reminded` in `usage`, such as `{ "5h:2026-11-30T03:40Z": [80], "week:2026-12-06": [80, 90] }`, keyed by window and reset, and drop keys for windows that have reset.
 

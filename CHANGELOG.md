@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- New skill, `/session-kit:checklist`, keeps the session's task queue and status checklist in `.list.json` at the top of the project and renders it to `.list.md`: a summary line and one aligned table in a `diff` code block, colored by status. Every open item is queued or waiting on you. Queued items start on their own, in order and within the agent cap, including after a usage-limit wake-up; items waiting on you never start by themselves, even in autonomous mode. "checklist me" or "status" gets the checklist with a percent and a bar for each item in progress, "add X to the list" adds an item, and an item you say is already done is checked against git, the code or the releases first. Both files stay out of git. The renderer needs Node.
+- With Discord on, each item checked off on the task list posts one line and the full checklist with an @mention of you, without being asked. Other posts still ping only when you ask.
+- The session-start hook names a `.list.json` (or a lone `.list.md`) in the session's folder, so new sessions, resumes and summaries of the chat pick up the queue.
+- `/session-kit:handover` builds its checklist from the task list and updates the list with what its fact check finds. The start and autonomous-mode skills take queued work from the task list after a wake-up, on the heartbeat and when an agent slot frees.
+
 ## 0.3.2 - 2026-11-30
 
 - A new start question, Agents, asked in multi-agent sessions, sets how many worker agents may run at once: 4 by default, or 2, 6, no cap or a number you type. Claude never runs more than that, starts the next queued task when one finishes, and keeps to it when autonomous mode resumes stopped agents. A first message such as "cap 3" answers it, `/start` changes it, and the restored setup after a summary or resume shows it, such as `Agents: 4 at once`.

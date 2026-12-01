@@ -21,7 +21,7 @@ Read before you write. Missing context is the usual failure: the next agent will
 
 - **This conversation**: every request and correction from the user, decisions made, work finished, work stopped halfway, and questions that were asked and never answered. Quote the user's words for anything they asked for, with the date. Their exact phrasing settles arguments later.
 - **Standing rules**: the session-kit rules file (the SessionStart hook gives its path) and any project rules (`CLAUDE.md`, `AGENTS.md`). Pull out the rules a newcomer is most likely to break.
-- **Project context**: `.agentcontext`, the README, the specs in `.task/`, the coordinator's plan or queue file, and the project's notes folder.
+- **Project context**: `.agentcontext`, the README, the specs in `.task/`, the coordinator's plan or queue file, the task list in `.list.json` (see `session-kit:checklist`), and the project's notes folder.
 - **Memory**: the memory files for this project. Read the ones that bear on open work.
 - **Git**, run for real, not from memory:
   - `git log --oneline -1` on the main branch, and `git status`
@@ -49,6 +49,8 @@ Findings from this step (bugs that weren't on the list, items already done, work
 Use these parts in this order. Start the file with one line naming the audience, the date and time, and who wrote it.
 
 ### Checklist at a glance
+
+When the project keeps a task list (`.list.json`, see `session-kit:checklist`), build this checklist from it, after refreshing it. Whatever step 3 finds (an item already merged, a percent that's off, a task nobody listed) goes into `.list.json` as well, and `.list.md` is rendered again, so the list and this file agree when you're done.
 
 The status checklist in three groups:
 - **Done**: merged or shipped and verified, with commit ids where they exist.
