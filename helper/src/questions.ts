@@ -11,8 +11,9 @@ import { WAKE_PROMPT_START } from "./wake.ts";
 const MINUTE = 60_000;
 
 /**
- * When a question's steps come. The question itself goes to Discord the first time the user has been away from
- * the computer `awayMinutes` while it's still open; the reminder and the defaults count from then.
+ * When a question's steps come. The question goes to Discord as soon as it's asked (with `holdWhileAtComputer`
+ * on, the first time the user has been away `awayMinutes` while it's still open); the reminder and the defaults
+ * count from then.
  */
 export interface QuestionTiming {
   /** No answer this long after the question went to Discord: remind the user. */
@@ -279,10 +280,10 @@ function questionKey(id: string): string {
 }
 
 /**
- * Questions asked with AskUserQuestion, on Discord: recorded by the pre-ask hook; posted the first time the
- * user has been away from the computer `awayMinutes` (5) while nobody answered it at the keyboard; a reminder
- * 30 minutes after the post, also once the user is away; the defaults and an `autonomous` event 60 minutes after
- * the post; then a check-in every hour until `send --done`, skipped while the user is at the computer. The first
+ * Questions asked with AskUserQuestion, on Discord: recorded by the pre-ask hook and posted at once; a reminder
+ * 30 minutes after the post; the defaults and an `autonomous` event 60 minutes after the post; then a check-in
+ * every hour until `send --done`. With `holdWhileAtComputer` on, the question and the reminder wait until the
+ * user has been away `awayMinutes` (5), and check-ins are skipped while the user is at the computer. The first
  * answer wins: a Discord reply becomes an `answer` event, and a keyboard answer edits the post to say so. A reply
  * after the defaults were taken is `late`.
  */
@@ -379,8 +380,8 @@ export class Questions {
   }
 
   /**
-   * Record a new question for the session (replacing any open one) and queue it, held until the user is away
-   * from the computer.
+   * Record a new question for the session (replacing any open one) and queue it (held until the user is away
+   * only with `holdWhileAtComputer` on).
    */
   open(sessionId: string, toolUseId: string | null, items: AskItem[], transcriptPath: string | null = null): string {
     const now = this.daemon.deps.clock.now();
@@ -479,7 +480,7 @@ export class Questions {
     return q && q.status === "open" ? q : null;
   }
 
-  /** Queue the question, held until the user is away (unless they're in a conversation in its channel). */
+  /** Queue the question. It goes out at once, unless `holdWhileAtComputer` holds it until the user is away. */
   private postQuestion(sessionId: string): void {
     const q = this.stillOpen(sessionId);
     if (!q || q.postedAt !== null) return;
@@ -513,7 +514,7 @@ export class Questions {
     return false;
   }
 
-  /** Queue the reminder. Like the question, it waits until the user is away. */
+  /** Queue the reminder. Like the question, it waits for the user to be away only with `holdWhileAtComputer` on. */
   private remind(sessionId: string): void {
     const q = this.stillOpen(sessionId);
     if (!q) return;
@@ -552,9 +553,9 @@ export class Questions {
   }
 
   /**
-   * The hour for check-in `count` came. It goes out only if the user is away from the computer (or in a
-   * conversation in the channel); otherwise it's skipped, as it is with Discord off. Either way the next one
-   * comes an hour later.
+   * The hour for check-in `count` came. It goes out, unless `holdWhileAtComputer` is on and the user is at the
+   * computer (and not in a conversation in the channel): then it's skipped, as it is with Discord off. Either way
+   * the next one comes an hour later.
    */
   private checkin(sessionId: string, count: number): void {
     const entry = this.daemon.sessions.get(sessionId);

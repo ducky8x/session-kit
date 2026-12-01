@@ -23,8 +23,8 @@ function toolResultLine(at: number, toolUseId = "toolu_02"): string {
   return JSON.stringify({ type: "user", timestamp: new Date(at).toISOString(), message: { role: "user", content: [block] } });
 }
 
-async function withChannel() {
-  const k = await daemonKit();
+async function withChannel(o: { hold?: boolean } = {}) {
+  const k = await daemonKit({ hold: o.hold });
   await k.connected();
   await k.startChat(SID);
   const channelId = k.daemon.sessions.get(SID)!.channelId!;
@@ -95,9 +95,9 @@ describe("hook notification", () => {
   });
 });
 
-describe("a permission prompt while the user is at the computer", () => {
+describe("with holdWhileAtComputer on, a permission prompt while the user is at the computer", () => {
   test("waits, isn't dropped for using the computer, and goes out the first time the user is away", async () => {
-    const k = await withChannel();
+    const k = await withChannel({ hold: true });
     k.idle.touch();
     expect(await k.cli(["hook", "notification"], { stdin: hookInput("permission_prompt") })).toEqual({ code: 0, out: "", err: "" });
     for (let i = 0; i < 10; i++) {
@@ -120,7 +120,7 @@ describe("a permission prompt while the user is at the computer", () => {
       ["the session's end", (k) => k.call({ op: "ended", sessionId: SID })],
     ];
     for (const [what, settle] of settlers) {
-      const k = await withChannel();
+      const k = await withChannel({ hold: true });
       k.idle.touch();
       await k.cli(["hook", "notification"], { stdin: hookInput("permission_prompt") });
       await k.pass(MINUTE);
@@ -133,7 +133,7 @@ describe("a permission prompt while the user is at the computer", () => {
   });
 
   test("a tool result in the transcript after the prompt means it was answered at the keyboard", async () => {
-    const k = await withChannel();
+    const k = await withChannel({ hold: true });
     const transcript = `${tmpDir()}/t.jsonl`;
     writeFileSync(transcript, `${toolResultLine(k.clock.now() - MINUTE, "toolu_01")}\n`);
     k.idle.touch();
@@ -146,7 +146,7 @@ describe("a permission prompt while the user is at the computer", () => {
   });
 
   test("a tool result from before the prompt doesn't count: the prompt still goes out", async () => {
-    const k = await withChannel();
+    const k = await withChannel({ hold: true });
     const transcript = `${tmpDir()}/t.jsonl`;
     writeFileSync(transcript, `${toolResultLine(k.clock.now() - MINUTE, "toolu_01")}\n{ torn\n`);
     k.idle.touch();
@@ -156,7 +156,7 @@ describe("a permission prompt while the user is at the computer", () => {
   });
 
   test("a newer prompt takes the place of a held one", async () => {
-    const k = await withChannel();
+    const k = await withChannel({ hold: true });
     k.idle.touch();
     await k.cli(["hook", "notification"], { stdin: hookInput("permission_prompt", "Claude needs your permission to use Bash") });
     await k.pass(MINUTE);
@@ -165,5 +165,18 @@ describe("a permission prompt while the user is at the computer", () => {
     expect(k.daemon.outbox.heldCount).toBe(1);
     await k.pass(5 * MINUTE);
     expect(k.sent()).toEqual(["Claude needs your permission to use Write"]);
+  });
+});
+
+describe("by default a permission prompt goes out at once", () => {
+  test("posted while the user is at the computer, mentioning nobody", async () => {
+    const k = await withChannel();
+    k.idle.touch();
+    expect(await k.cli(["hook", "notification"], { stdin: hookInput("permission_prompt") })).toEqual({ code: 0, out: "", err: "" });
+    await k.daemon.settle();
+    await waitFor(() => k.sent().length === 1);
+    expect(k.sent()).toEqual(["Claude needs your permission to use Bash"]);
+    expect(k.rest.posted(k.channelId)[0]!.allowed_mentions).toEqual({ parse: [] });
+    expect(k.daemon.outbox.heldCount).toBe(0);
   });
 });

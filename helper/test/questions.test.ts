@@ -93,8 +93,8 @@ const ANSWERED = {
  * A session asked a question. The user has been away an hour, unless `present`: then they used the computer
  * just as it was asked.
  */
-async function asked(o: { present?: boolean } = {}) {
-  const k = await inboundKit();
+async function asked(o: { present?: boolean; hold?: boolean } = {}) {
+  const k = await inboundKit({ hold: o.hold });
   k.claude.addInteractive(k.sessionId);
   if (o.present) k.idle.touch();
   const r = await k.cli(["hook", "pre-ask"], { stdin: preAsk(k.sessionId) });
@@ -266,9 +266,9 @@ describe("telling a keyboard answer from a dialog that closed unanswered", () =>
   });
 });
 
-describe("question timing", () => {
+describe("question timing with holdWhileAtComputer on", () => {
   test("asked while the user is at the computer, it's posted once they've been away 5 minutes, not before", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     await k.clock.advance(5 * MINUTE - 1000);
     await k.settle();
     expect(k.replies()).toEqual([]);
@@ -282,20 +282,8 @@ describe("question timing", () => {
     expect(k.daemon.sessions.get(k.sessionId)!.question).toMatchObject({ status: "open", postedAt: k.clock.now() });
   });
 
-  test("it still waits while the user is at the computer, though the session's own posts go out at once", async () => {
-    const k = await asked({ present: true });
-    expect(await k.cli_send("Picked up the task.")).toEqual({ code: 0, out: "", err: "" });
-    await k.settle();
-    expect(k.replies()).toEqual(["Picked up the task."]);
-    expect(k.daemon.outbox.heldCount).toBe(1);
-    await k.clock.advance(5 * MINUTE);
-    await k.settle();
-    expect(k.replies()).toHaveLength(2);
-    expect(k.replies()[1]!.startsWith("This session is waiting for an answer:")).toBe(true);
-  });
-
   test("asked while the user is already away, it's posted at once", async () => {
-    const k = await inboundKit();
+    const k = await inboundKit({ hold: true });
     k.claude.addInteractive(k.sessionId);
     k.idle.idleFor(5 * MINUTE);
     expect((await k.cli(["hook", "pre-ask"], { stdin: preAsk(k.sessionId) })).code).toBe(0);
@@ -305,7 +293,7 @@ describe("question timing", () => {
   });
 
   test("using the computer doesn't drop it: it waits for the first 5 minutes away", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     for (let i = 0; i < 20; i++) {
       await k.clock.advance(MINUTE);
       k.idle.touch();
@@ -318,7 +306,7 @@ describe("question timing", () => {
   });
 
   test("in a conversation in its channel, it's posted at once while the user is at the computer", async () => {
-    const k = await inboundKit();
+    const k = await inboundKit({ hold: true });
     k.claude.addInteractive(k.sessionId);
     await k.say("go ahead with the migration");
     k.idle.touch();
@@ -329,7 +317,7 @@ describe("question timing", () => {
   });
 
   test("a session whose chat has no channel yet gets one for its question", async () => {
-    const k = await inboundKit();
+    const k = await inboundKit({ hold: true });
     const id = "eeee5555-0000-4000-8000-000000000005";
     await k.register(id);
     k.claude.addInteractive(id);
@@ -343,7 +331,7 @@ describe("question timing", () => {
   });
 
   test("a keyboard answer at 1:30 posts nothing, ever", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     await k.clock.advance(90_000);
     expect((await k.cli(["hook", "post-ask"], { stdin: postAsk(k.sessionId, ANSWERED) })).code).toBe(0);
     await k.clock.advance(2 * HOUR);
@@ -353,7 +341,7 @@ describe("question timing", () => {
   });
 
   test("a dialog that closed unanswered keeps the question open: it still goes to Discord once the user is away", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     await k.clock.advance(MINUTE);
     // The idle timeout's result: what was picked before the user went idle, and how long Claude Code waited.
     const timedOut = { questions: QUESTIONS, answers: { "Add a cache?": "Yes" }, annotations: {}, afkTimeoutMs: 60_000 };
@@ -364,7 +352,7 @@ describe("question timing", () => {
   });
 
   test("a Discord answer goes to the session as an answer event; a later keyboard result changes nothing", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.clock.advance(2 * MINUTE);
     await k.settle();
     const listener = k.listen();
@@ -390,7 +378,7 @@ describe("question timing", () => {
   });
 
   test("words that are not 1a 2b go through as raw", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.clock.advance(2 * MINUTE);
     await k.settle();
     const listener = k.listen();
@@ -400,7 +388,7 @@ describe("question timing", () => {
   });
 
   test("a keyboard answer after the post edits it to say so", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.clock.advance(2 * MINUTE);
     await k.settle();
     expect((await k.cli(["hook", "post-ask"], { stdin: postAsk(k.sessionId, ANSWERED) })).code).toBe(0);
@@ -416,7 +404,7 @@ describe("question timing", () => {
   });
 
   test("a prompt typed at 1:00 (the dialog was dismissed) settles the question: nothing goes to Discord", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     await k.clock.advance(MINUTE);
     expect(await k.cli(["hook", "prompt"], { stdin: prompt(k.sessionId, "never mind, use SQLite") })).toEqual({ code: 0, out: "", err: "" });
     await k.clock.advance(2 * HOUR);
@@ -427,7 +415,7 @@ describe("question timing", () => {
   });
 
   test("a prompt typed after the post marks it answered, and no reminder or autonomous step follows", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.clock.advance(5 * MINUTE);
     await k.settle();
     expect(k.replies()).toHaveLength(1);
@@ -440,7 +428,7 @@ describe("question timing", () => {
   });
 
   test("a dialog closed with Esc, with no prompt after it, is settled when the user is away instead of posted", async () => {
-    const k = await inboundKit();
+    const k = await inboundKit({ hold: true });
     k.claude.addInteractive(k.sessionId);
     const transcript = `${tmpDir()}/t.jsonl`;
     writeFileSync(transcript, transcriptLines());
@@ -456,7 +444,7 @@ describe("question timing", () => {
   });
 
   test("a dialog still open, or closed by the idle timeout, goes out; a later Esc stops the reminder", async () => {
-    const k = await inboundKit();
+    const k = await inboundKit({ hold: true });
     k.claude.addInteractive(k.sessionId);
     const transcript = `${tmpDir()}/t.jsonl`;
     writeFileSync(transcript, transcriptLines());
@@ -473,7 +461,7 @@ describe("question timing", () => {
     await k.settle();
     expect(k.replies()).toHaveLength(1);
 
-    const t = await inboundKit();
+    const t = await inboundKit({ hold: true });
     t.claude.addInteractive(t.sessionId);
     const timedOut = `${tmpDir()}/t.jsonl`;
     writeFileSync(timedOut, transcriptLines({ content: "No response after 60s.", toolUseResult: { questions: QUESTIONS, answers: {}, afkTimeoutMs: 60_000 } }));
@@ -482,7 +470,7 @@ describe("question timing", () => {
   });
 
   test("the wake prompt, task notifications and messages from other sessions don't count as the user", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     await k.clock.advance(MINUTE);
     for (const text of [
       wakePrompt("1a 2b"),
@@ -497,7 +485,7 @@ describe("question timing", () => {
   });
 
   test("reminder at 30:00, autonomous at 60:00 with the defaults, check-ins at 2:00:00 and 3:00:00", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     const events: unknown[] = [];
     const keepListening = async () => {
       for (;;) {
@@ -548,7 +536,7 @@ describe("question timing", () => {
   });
 
   test("the reminder and the defaults count from the post, not from when the question was asked", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     await k.clock.advance(5 * MINUTE);
     await k.settle();
     expect(k.replies()).toHaveLength(1);
@@ -568,7 +556,7 @@ describe("question timing", () => {
   });
 
   test("the reminder waits while the user is at the computer, isn't dropped for it, and its event comes with it", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.settle();
     expect(k.replies()).toHaveLength(1);
     const events: unknown[] = [];
@@ -598,7 +586,7 @@ describe("question timing", () => {
   });
 
   test("a held reminder is dropped when the defaults are taken first", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.settle();
     await k.clock.advance(29 * MINUTE);
     for (let i = 0; i < 31; i++) {
@@ -617,7 +605,7 @@ describe("question timing", () => {
   });
 
   test("the defaults are taken on time while the user is at the computer; the notice is dropped if they stay", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.settle();
     expect(k.replies()).toHaveLength(1);
     await k.clock.advance(59 * MINUTE + 30_000);
@@ -642,7 +630,7 @@ describe("question timing", () => {
   });
 
   test("a check-in due while the user is at the computer is skipped, and the next comes an hour later", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.settle();
     await k.clock.advance(HOUR);
     await k.settle();
@@ -662,7 +650,7 @@ describe("question timing", () => {
   });
 
   test("with Discord off, check-ins are skipped rather than tried again at once, and resume when it's back on", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.settle();
     await k.clock.advance(HOUR);
     await k.settle();
@@ -681,7 +669,7 @@ describe("question timing", () => {
   });
 
   test("send --done stops the check-ins", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.clock.advance(HOUR);
     await k.settle();
     await k.clock.advance(HOUR);
@@ -695,7 +683,7 @@ describe("question timing", () => {
   });
 
   test("a reply after the hour arrives as a late answer", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.clock.advance(HOUR);
     await k.settle();
     const listener = k.listen();
@@ -709,7 +697,7 @@ describe("question timing", () => {
   });
 
   test("with Discord turned off, an open question is not posted; turned on again, it is, once the user is away", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     k.setConfig((c) => {
       c.enabled = false;
     });
@@ -727,7 +715,7 @@ describe("question timing", () => {
   });
 
   test("with Discord off after the post, the latest step that came due runs once when it's back on", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     await k.settle();
     expect(k.replies()).toHaveLength(1);
     k.setConfig((c) => {
@@ -747,7 +735,7 @@ describe("question timing", () => {
   });
 
   test("a question held when the helper restarts is posted once, when the user is away", async () => {
-    const k = await asked({ present: true });
+    const k = await asked({ present: true, hold: true });
     await k.clock.advance(MINUTE);
     await k.settle();
     // A fresh features install on the same daemon state, as after a restart.
@@ -760,7 +748,7 @@ describe("question timing", () => {
   });
 
   test("open questions survive a restart: overdue steps run once, the rest keep their times", async () => {
-    const k = await asked();
+    const k = await asked({ hold: true });
     const question = k.daemon.sessions.get(k.sessionId)!.question!;
     expect(question).toMatchObject({ status: "open", askedAt: k.clock.now() });
     // A fresh features install on the same daemon state, as after a restart, 5 minutes in.
@@ -787,5 +775,32 @@ describe("question timing", () => {
     const down = await daemonKit({ noStart: true });
     const r = await down.cli(["hook", "post-ask"], { stdin: postAsk("x", ANSWERED) });
     expect(r.out).toBe("");
+  });
+});
+
+describe("by default every question post goes out at once, mentioning nobody", () => {
+  test("a question asked while the user is at the computer is posted at once", async () => {
+    const k = await asked({ present: true });
+    await k.settle();
+    const posted = k.rest.posted(k.channelId());
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.content.startsWith("This session is waiting for an answer:")).toBe(true);
+    expect(posted[0]!.allowed_mentions).toEqual({ parse: [] });
+    expect(k.daemon.outbox.heldCount).toBe(0);
+    expect(k.daemon.sessions.get(k.sessionId)!.question).toMatchObject({ status: "open", postedAt: k.clock.now() });
+  });
+
+  test("the reminder, the defaults notice and the check-ins go out while the user stays at the computer", async () => {
+    const k = await asked({ present: true });
+    for (let i = 0; i < 4 * 60; i++) {
+      k.idle.touch();
+      await k.clock.advance(MINUTE);
+      await k.settle();
+    }
+    const replies = k.replies();
+    expect(replies[1]).toBe(REMINDER_POST);
+    expect(replies[2]!.startsWith(AUTONOMOUS_POST)).toBe(true);
+    expect(replies.filter((r) => r.startsWith("Check-in"))).toHaveLength(3);
+    expect(k.rest.posted(k.channelId()).every((m) => JSON.stringify(m.allowed_mentions) === JSON.stringify({ parse: [] }))).toBe(true);
   });
 });

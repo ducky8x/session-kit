@@ -85,7 +85,7 @@ describe("session posts go out at once by default", () => {
     expect((await k.cli(["status"])).out).not.toContain("Held while you're at the computer");
   });
 
-  test("a permission prompt still waits for the user to be away", async () => {
+  test("a permission prompt goes out at once too", async () => {
     const k = await withChannel();
     k.idle.touch();
     await k.cli(["send", "--session", SID, "Working on it."]);
@@ -98,10 +98,8 @@ describe("session posts go out at once by default", () => {
     });
     expect((await k.cli(["hook", "notification"], { stdin: prompt })).code).toBe(0);
     await k.daemon.settle();
-    expect(k.sent()).toEqual(["Working on it."]);
-    expect(k.daemon.outbox.heldCount).toBe(1);
-    await k.pass(5 * MINUTE);
     expect(k.sent()).toEqual(["Working on it.", "Claude needs your permission to use Bash"]);
+    expect(k.daemon.outbox.heldCount).toBe(0);
   });
 });
 

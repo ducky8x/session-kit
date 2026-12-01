@@ -362,13 +362,15 @@ export class Daemon {
    * split to fit. With `ping`, its first piece @mentions the owner and notifies them; any other post notifies
    * no one.
    *
-   * Unless it's `ungated`, the post is held while the user is at the computer (see `Outbox`): it goes out once
-   * they've been away `awayMinutes`, and is dropped if they use the computer first, or, as an `open` item, goes
-   * out the first time they're away. A post for a session whose channel the owner wrote in during the last 30
-   * minutes isn't held: they're in a conversation there.
+   * Every post goes out at once. Only with `holdWhileAtComputer` on in `config.json` is a post that isn't
+   * `ungated` held while the user is at the computer (see `Outbox`): it goes out once they've been away
+   * `awayMinutes`, and is dropped if they use the computer first, or, as an `open` item, goes out the first time
+   * they're away. Even then, a post for a session whose channel the owner wrote in during the last 30 minutes
+   * isn't held: they're in a conversation there.
    */
   post(target: string, body: string, o: PostOptions = {}): PostResult {
-    const held = o.ungated !== true && !(target !== "control" && this.inConversation(target));
+    const held =
+      holdWhileAtComputer(this.config) && o.ungated !== true && !(target !== "control" && this.inConversation(target));
     const extra = {
       ...(o.tag === undefined ? {} : { tag: o.tag }),
       ...(held ? { held: true } : {}),
@@ -398,8 +400,12 @@ export class Daemon {
     return at !== null && this.deps.clock.now() - at < CONVERSATION_MS;
   }
 
-  /** May a post for the session go out now, by this reading: is the user away, or in a conversation there? */
+  /**
+   * May a post for the session go out now, by this reading? Always, unless `holdWhileAtComputer` is on: then
+   * only when the user is away or in a conversation there.
+   */
   mayPostNow(sessionId: string, reading: IdleReading): boolean {
+    if (!holdWhileAtComputer(this.config)) return true;
     return this.inConversation(sessionId) || isAway(reading, this.awayMs());
   }
 
@@ -799,7 +805,7 @@ export class Daemon {
     this.settlePrompts(sessionId);
     const posted = prompt
       ? this.post(sessionId, body, { open: promptKey(sessionId), transcriptPath: optionalText(req.transcriptPath) })
-      : this.post(sessionId, body, { ungated: !holdWhileAtComputer(this.config), ping });
+      : this.post(sessionId, body, { ping });
     this.sessions.update(sessionId, (e) => {
       e.lastSendAt = this.deps.clock.now();
       if (done) e.doneAt = this.deps.clock.now();
