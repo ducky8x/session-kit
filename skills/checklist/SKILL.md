@@ -46,7 +46,7 @@ This skill keeps the session's task queue and its status checklist together, in 
   "items": [
     { "status": "in_progress", "id": "3", "title": "GPX import", "detail": "agent on feat/gpx-import", "progress": 60 },
     { "status": "queued", "id": "4", "title": "GPX export", "detail": "after 3", "progress": null },
-    { "status": "waiting", "id": "5", "title": "Pricing page", "detail": "your go", "progress": null },
+    { "status": "waiting", "id": "5", "title": "Pricing page", "detail": "needs your OK to publish", "progress": null },
     { "status": "done", "id": "1", "title": "Offline map tiles", "detail": "9c1e2f0", "progress": 100 }
   ]
 }
@@ -64,8 +64,9 @@ This skill keeps the session's task queue and its status checklist together, in 
 - **`items`**: one object per item, in this order: in progress, queued in the order they'll start, waiting on the user, then done. Done comes last because it grows.
   - `status`: `in_progress`, `queued`, `waiting` or `done`.
   - `id`: the item's number, as a string. Each item gets the next unused number when it's added and keeps it, so "start 5" always means the same task. Numbers aren't reused, and a task split in two gets a letter (`7b`). Small side work with no number of its own, such as housekeeping, may leave it empty.
-  - `title`: the task in short, plain words. If the plan has an internal code for a task, use its plain name instead. No emoji.
-  - `detail`: for an item in progress, who works on it (an agent, a cloud agent, or `me` in a single-agent session) and the branch. For a queued item, when it starts: `next`, `after 3`, `when a slot frees`, or a time during a usage stop (`starts 12:01 AM Tue`). For a waiting item, its gate (see "Queued or gated"). For a done item, the merge commit or the release.
+  - `title`: the task in short, plain words, 32 characters at most. If the plan has an internal code for a task, use its plain name instead. No emoji.
+  - `detail`: one short phrase, 40 characters at most, so the row fits on one line. For an item in progress, who works on it (an agent, a cloud agent, or `me` in a single-agent session) and the branch. For a queued item, when it starts: `next`, `after 3`, `when a slot frees`, or a time during a usage stop (`starts 12:01 AM Tue`). For a waiting item, what the user has to give, starting with `needs` (see "Queued or gated"). For a done item, the merge commit or the release.
+  - The renderer cuts a longer title or detail and ends it with `…`, so a cut never hides what the user needs: put that first.
   - `progress`: a whole percent for an item in progress (see "The checklist reply"), `100` when done, and `null` otherwise.
 - When there are more than about 20 done items, fold the oldest into one, such as `{ "status": "done", "id": "", "title": "14 earlier items", "detail": "git log", "progress": 100 }`.
 
@@ -100,7 +101,7 @@ The header row and its dashed rule have no mark and stay uncolored. The example 
    --------------  -  -----------------  ------------------------  --------------
 !  IN PROGRESS     3  GPX import         agent on feat/gpx-import  ██████░░░░ 60%
 @@ QUEUED          4  GPX export         after 3                                  @@
--  WAITING ON SAM  5  Pricing page       your go
+-  WAITING ON SAM  5  Pricing page       needs your OK to publish
 +  DONE            1  Offline map tiles  9c1e2f0                   100%
 ```
 
@@ -137,8 +138,8 @@ When the user asks for a task list or a progress file, or asks to add something 
 When the user says "add X to the list", "queue X" or "put X on the list":
 
 1. Give it the next number. Put it at the end of the queue unless the user says where ("next", "before 4", "after the export work") or it depends on an item further down.
-2. Decide whether it's queued or gated (next section). When the user says it needs brainstorming, questions or their input, it's gated on "you here for question rounds".
-3. Update `.list.json`, render `.list.md`, and confirm in one line, such as `Added 9. Map legend: queued, after 4.` or `Added 10. Pricing page: waits for your go.`
+2. Decide whether it's queued or gated (next section). When the user says it needs brainstorming, questions or their input, it waits with `needs you for questions`.
+3. Update `.list.json`, render `.list.md`, and confirm in one line, such as `Added 9. Map legend: queued, after 4.` or `Added 10. Pricing page: needs your OK to publish.`
 4. If it's queued, ready, and a slot is free, start it (see "Working the queue").
 
 ## Queued or gated
@@ -147,12 +148,12 @@ Every open item that isn't running is one of two kinds.
 
 **Queued** items may start without asking: in queue order, when a slot is free and every item they depend on is done. A queued item can wait on another queued item (`after 3`) and stays queued; it starts once that item is done.
 
-**Gated** items wait for something only the user can give. Their status is `waiting`, and the gate goes in their `detail`:
+**Gated** items wait for something only the user can give. Their status is `waiting`, and their `detail` says exactly what the user has to give, in a few words starting with `needs`. Name the action, not just "your go":
 
-- **your go**: the user wants to decide when it starts, or it changes something the user should sign off on, such as deleting data, publishing, or spending money.
-- **you here for question rounds**: it goes through `session-kit:brainstorm`, whose questions need the user at the keyboard.
-- **your answer to "<question>"**: an open question blocks it.
-- **the item or event it waits on**, such as `5, which needs your go` or `the 2.0 release`: it depends on a gated item or on something outside the list.
+- **`needs your OK to <action>`**, such as `needs your OK to push` or `needs your OK to delete old data`: it changes something the user signs off on (pushing, publishing, deleting data, spending money). When the user only wants to decide when it starts: `needs your OK to start`.
+- **`needs you for questions`**: it goes through `session-kit:brainstorm`, whose questions need the user at the keyboard.
+- **`needs your answer: <question>`**, such as `needs your answer: SQLite or Postgres?`: an open question blocks it. Shorten the question to fit.
+- **`after <item>: needs your OK`** or **`after the 2.0 release`**: it depends on a gated item or on something outside the list. Name what the user has to do for it to move, when that's them.
 
 A new item is queued unless the user says to wait, it needs one of the gates above, or its first step can't be taken without the user.
 
