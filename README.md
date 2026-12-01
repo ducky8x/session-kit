@@ -86,7 +86,7 @@ Each spec has a status (drafting, awaiting go-ahead, approved, in progress, done
 Ask Claude to set up a task list ("set up a task list", "make a progress file"), and it keeps the session's queue and status checklist in two files at the top of the project:
 
 - `.list.json` holds the list: every item with its status, number, title, details and progress, plus a short summary (main's commit, the last full test run, what's running, the agent cap, the next wake-up). Claude updates it after every change. A desktop-app pane can read the same file.
-- `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. The skill's renderer, `skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
+- `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. Done items stay in the table for the day they finish. After that they move to an Archive section below it, listed by day, so they stay on the checklist without crowding it. The skill's renderer, `skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
 
 Both files are kept out of git through the clone's private exclude file, the same way task specs are.
 

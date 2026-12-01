@@ -125,6 +125,71 @@ for want in "Rework the whole onboarding flo…" "needs your answer: which plan 
   if grep -q -F -e "$want" "$D/.list.md"; then pass "renders $want"; else fail "renders $want" "$(cat "$D/.list.md")"; fi
 done
 
+echo "== render: done items from earlier days move to the archive"
+new_dir archive
+cat > "$D/.list.json" <<'JSON'
+{"version":1,"project":"P","owner":"sam","updated":"2026-12-01T09:00:00-08:00","items":[
+ {"status":"in_progress","id":"4","title":"Export","detail":"me, on feat/export","progress":30},
+ {"status":"done","id":"3","title":"Import","detail":"a1b2c3d","progress":100,"doneAt":"2026-12-01T08:10:00-08:00"},
+ {"status":"done","id":"2","title":"Tiles","detail":"9c1e2f0","progress":100,"doneAt":"2026-11-30T23:50:00-08:00"},
+ {"status":"done","id":"1","title":"Setup","detail":"77aa001","progress":100,"doneAt":"2026-11-29T10:00:00-08:00"}],
+ "archive":[{"date":"2026-11-30","items":[{"status":"done","id":"0","title":"Repo","detail":"0f0f0f0","progress":100,"doneAt":"2026-11-30T09:00:00-08:00"}]}]}
+JSON
+cat > "$TMP_ROOT/expected-archive.md" <<'MD'
+# P progress
+
+**Updated 9:00 AM PST, Tue Dec 1 2026**
+
+```diff
+   STATUS       #  TASK    WHERE / WAITS FOR   PROGRESS
+   -----------  -  ------  ------------------  --------------
+!  IN PROGRESS  4  Export  me, on feat/export  ███░░░░░░░ 30%
++  DONE         3  Import  a1b2c3d             100%
+```
+
+Key: `!` in progress · `@@` queued (starts on its own) · `-` waiting on sam · `+` done
+
+## Archive
+
+**Mon Nov 30 2026**
+
+```diff
++  0  Repo   0f0f0f0
++  2  Tiles  9c1e2f0
+```
+
+**Sun Nov 29 2026**
+
+```diff
++  1  Setup  77aa001
+```
+MD
+SK_LIST_NOW=2026-12-01T09:00:00-08:00 render
+expect_status "archiving exits 0" 0
+expect_md "today's done items stay in the table; earlier ones are listed by day under Archive" "$TMP_ROOT/expected-archive.md"
+got=$(node -e '
+const l = JSON.parse(require("fs").readFileSync(process.argv[1] + "/.list.json", "utf8"));
+console.log(l.items.map((i) => i.id).join(","), "|", l.archive.map((d) => d.date + ":" + d.items.map((i) => i.id).join(",")).join(" "));
+' "$D")
+if [ "$got" = "4,3 | 2026-11-30:0,2 2026-11-29:1" ]; then pass "the move is saved in .list.json, newest day first"; else fail "the move is saved in .list.json, newest day first" "$got"; fi
+
+echo "== render: a done item without a finish time gets one"
+new_dir stamp
+echo '{"version":1,"project":"P","updated":"2026-12-01T09:00:00-08:00","items":[{"status":"done","id":"1","title":"Old","detail":"abc1234","progress":100}]}' > "$D/.list.json"
+SK_LIST_NOW=2026-12-01T09:00:00-08:00 render
+expect_status "stamping exits 0" 0
+if grep -q '"doneAt": "2026-12-01T09:00:00' "$D/.list.json"; then pass "it is stamped with now"; else fail "it is stamped with now" "$(cat "$D/.list.json")"; fi
+if grep -q -F '+  DONE    1  Old' "$D/.list.md"; then pass "it stays in today's table"; else fail "it stays in today's table" "$(cat "$D/.list.md")"; fi
+SK_LIST_NOW=2026-12-02T00:01:00-08:00 render
+if grep -q -x -F '## Archive' "$D/.list.md" && ! grep -q -F 'DONE' "$D/.list.md"; then pass "the next day it is archived"; else fail "the next day it is archived" "$(cat "$D/.list.md")"; fi
+
+echo "== render: nothing to archive leaves .list.json untouched"
+new_dir same
+echo '{"version":1,"project":"P","items":[{"status":"done","id":"1","title":"x","detail":"y","doneAt":"2026-12-01T08:00:00-08:00"}]}' > "$D/.list.json"
+before=$(cat "$D/.list.json")
+SK_LIST_NOW=2026-12-01T09:00:00-08:00 render
+if [ "$(cat "$D/.list.json")" = "$before" ]; then pass ".list.json is byte-for-byte the same"; else fail ".list.json is byte-for-byte the same"; fi
+
 echo "== render: bad input leaves .list.md alone"
 new_dir bad
 printf 'old\n' > "$D/.list.md"
@@ -133,6 +198,11 @@ render
 expect_status "an unknown status exits 1" 1
 expect_stderr "an unknown status is named" 'item 1 has an unknown status "doing"'
 if [ "$(cat "$D/.list.md")" = old ]; then pass "an unknown status keeps the old .list.md"; else fail "an unknown status keeps the old .list.md"; fi
+
+echo '{"version":1,"items":[],"archive":{}}' > "$D/.list.json"
+render
+expect_status "an archive that isn't a list exits 1" 1
+expect_stderr "the archive is named" '"archive" isn'"'"'t a list'
 
 echo '{"version":2,"items":[]}' > "$D/.list.json"
 render
