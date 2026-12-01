@@ -127,7 +127,7 @@ At the same checks, apply "Usage limits" in the start skill (`${CLAUDE_PLUGIN_RO
 1. The job is gone once it fires. Remove `resetWakeCronId` and `resetWakeAt` from the state file.
 2. If autonomous mode is off or the run is done, stop here.
 3. Read `workflow` in the state file:
-   - **Single-agent:** continue the interrupted work from where it stopped. The plan file and the conversation say where that was.
+   - **Single-agent:** continue the interrupted work from where it stopped. The plan file and the conversation say where that was. Then take the next queued item from the project's `.list.json`, if it keeps one.
    - **Multi-agent:** resume the agents that stopped on the usage limit with `SendMessage`, and every stopped workflow with `resumeFromRunId`, up to the agent cap (see "Stay within the agent cap"). Never start a duplicate of anything still running.
 4. In either workflow, restart any background service the session relies on that has stopped: keep-awake, Discord or other listeners, dev servers, and the heartbeat if `CronList` no longer shows it. Record any new ids in the state file, then carry on with the work, or with coordinating it in multi-agent.
 5. Run "Check the window" again to schedule the wake-up for the next window. If the new window has no `resetsAt` yet, the next hourly check schedules it.
@@ -140,6 +140,7 @@ In a multi-agent session, `agentCap` in the state file is the most worker agents
 - Resume or start agents only while the count is under the cap. Leave the rest stopped, with a note in the plan file, and resume them as slots free up.
 - Resume stopped agents before starting queued work: they hold commits and context that new agents don't.
 - When a slot frees up and nothing is stopped, start the next queued piece whose dependencies are met and whose files don't overlap a running agent's.
+- When the project keeps a task list (`.list.json`, see `session-kit:checklist`), queued pieces come from it, in its order. Items waiting on the user never start, even in autonomous mode.
 
 ## Keep going when agents fail or stall
 
