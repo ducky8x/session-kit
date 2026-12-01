@@ -1,0 +1,215 @@
+---
+name: checklist
+description: Keep the project's task queue and status checklist in .list.json at the project root, render it to .list.md, and work from it. Every open item is either queued (started automatically, in order) or waiting on the user, with the reason named. Sets up the list, adds items, checks claims before ticking items off, answers status questions, and starts the next queued task when a slot frees. Use when the user says "set up a task list", "make a progress file", "add X to the list", "queue X", "what's queued", "what's running", "checklist me", "status", "progress", or says an item is already done ("this is fixed already"). Also use whenever the project has a .list.json or .list.md file and a task is added, started, finished, paused or unblocked, or the session stops or wakes for a usage limit.
+---
+
+# Checklist
+
+This skill keeps the session's task queue and its status checklist together, in two files at the top of the project: what's done, what's running and how far along it is, what starts next, and what waits on the user.
+
+- `.list.json` is the source of truth. You update it after every change, start queued work from it, and answer status questions from it. A desktop-app pane can read it too.
+- `.list.md` is the same list rendered for people to read, generated from the JSON by this skill's renderer.
+
+## The files
+
+- Both live at the top of the main checkout (`git rev-parse --show-toplevel`), or in the current folder outside git. Worktrees don't get a copy.
+- Only the agent the user talks to writes them: the single agent, or the coordinator in a multi-agent session. Worker agents report back and never edit them.
+- They're workflow files. Keep them out of git the same way `session-kit:brainstorm` keeps `.task/` out. From the top of the project:
+
+  ```bash
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    ex=$(git rev-parse --git-path info/exclude)
+    for f in .list.json .list.md; do
+      git check-ignore -q "$f" || { mkdir -p "$(dirname "$ex")" && printf '%s\n' "$f" >> "$ex"; }
+    done
+  fi
+  ```
+
+  If it added a rule, say so in one line: the exclude file is private to this clone, and the user can list the files in `.gitignore` instead to share the rule. Never commit either file or copy them into tracked docs.
+
+## The data: `.list.json`
+
+`.list.json` holds the list, version 1:
+
+```json
+{
+  "version": 1,
+  "project": "Trailmap",
+  "owner": "sam",
+  "updated": "2026-11-30T14:50:00-08:00",
+  "summary": [
+    { "label": "main", "value": "31844a1" },
+    { "label": "Last full check", "value": "812/812 green" },
+    { "label": "Running", "value": "2 agents" },
+    { "label": "Agents at once", "value": "2 max" }
+  ],
+  "items": [
+    { "status": "in_progress", "id": "3", "title": "GPX import", "detail": "agent on feat/gpx-import", "progress": 60 },
+    { "status": "queued", "id": "4", "title": "GPX export", "detail": "after 3", "progress": null },
+    { "status": "waiting", "id": "5", "title": "Pricing page", "detail": "your go", "progress": null },
+    { "status": "done", "id": "1", "title": "Offline map tiles", "detail": "9c1e2f0", "progress": 100 }
+  ]
+}
+```
+
+- **`project`**: the project's name, for the title.
+- **`owner`**: what the user's rules call them: a "Call me ..." or "Call the owner ..." line in the session-kit rules file (`~/.claude/session-kit/rules.md`) or the project's `CLAUDE.md` or `AGENTS.md`. Leave it empty when there's no such line; the file then says "you". Choose it when you create the file and keep it.
+- **`updated`**: the time of this write, as an ISO 8601 timestamp with the local offset: `date +%Y-%m-%dT%H:%M:%S%z | sed -E 's/([0-9]{2})$/:\1/'`.
+- **`summary`**: label and value pairs, in this order:
+  - `main`: the main branch's short commit.
+  - `Last full check`: the last full test run on main, such as `812/812 green`. Leave it out when the project has no tests or none has run yet.
+  - `Running`: what runs, such as `2 agents` or `me, on 3`. When nothing runs, say why: `nothing (everything open waits on you)` or `nothing (queue empty)`.
+  - `Agents at once`: only in a multi-agent session, from `agentCap` in the session's state file (see `session-kit:start`), such as `2 max`, or `no cap` when it's `null`.
+  - `Next wake`: only while a usage stop holds the session, with the time work resumes, such as `12:01 AM Tue Dec 1`.
+- **`items`**: one object per item, in this order: in progress, queued in the order they'll start, waiting on the user, then done. Done comes last because it grows.
+  - `status`: `in_progress`, `queued`, `waiting` or `done`.
+  - `id`: the item's number, as a string. Each item gets the next unused number when it's added and keeps it, so "start 5" always means the same task. Numbers aren't reused, and a task split in two gets a letter (`7b`). Small side work with no number of its own, such as housekeeping, may leave it empty.
+  - `title`: the task in short, plain words. If the plan has an internal code for a task, use its plain name instead. No emoji.
+  - `detail`: for an item in progress, who works on it (an agent, a cloud agent, or `me` in a single-agent session) and the branch. For a queued item, when it starts: `next`, `after 3`, `when a slot frees`, or a time during a usage stop (`starts 12:01 AM Tue`). For a waiting item, its gate (see "Queued or gated"). For a done item, the merge commit or the release.
+  - `progress`: a whole percent for an item in progress (see "The checklist reply"), `100` when done, and `null` otherwise.
+- When there are more than about 20 done items, fold the oldest into one, such as `{ "status": "done", "id": "", "title": "14 earlier items", "detail": "git log", "progress": 100 }`.
+
+When the session has a `checklist_update` tool (a desktop-app pane provides it), you may use it instead of editing `.list.json` by hand. It writes the same file. Regenerate `.list.md` after it as after any other write.
+
+## The view: `.list.md`
+
+Never edit `.list.md` by hand. After each write to `.list.json`, regenerate it with the renderer in this skill's folder, which needs only Node:
+
+```bash
+node "${CLAUDE_SKILL_DIR}/render-list.mjs" <project folder>
+```
+
+The folder defaults to the current one. The renderer writes a title, a bold summary line with `updated` in 12-hour local time, then the items as a column-aligned text table inside a `diff` code block, with a key line under it. It pads every column, pads queued rows to full width so their closing `@@` lines up, and writes the owner's name in capitals in the waiting label. Diff highlighting colors each row by the mark at its start, so the colors show in any viewer that highlights code, even one that strips HTML:
+
+| Mark | Status | Color |
+| :- | :- | :- |
+| `!` | in progress | orange |
+| `@@ ... @@` | queued | blue or purple |
+| `-` | waiting on the user | red |
+| `+` | done | green |
+
+The header row and its dashed rule have no mark and stay uncolored. The example above renders as:
+
+````markdown
+# Trailmap progress
+
+**Updated 2:50 PM PST, Mon Nov 30 2026** · main `31844a1` · Last full check **812/812 green** · Running **2 agents** · Agents at once **2 max**
+
+```diff
+   STATUS          #  TASK               WHERE / WAITS FOR         PROGRESS
+   --------------  -  -----------------  ------------------------  --------------
+!  IN PROGRESS     3  GPX import         agent on feat/gpx-import  ██████░░░░ 60%
+@@ QUEUED          4  GPX export         after 3                                  @@
+-  WAITING ON SAM  5  Pricing page       your go
++  DONE            1  Offline map tiles  9c1e2f0                   100%
+```
+
+Key: `!` in progress · `@@` queued (starts on its own) · `-` waiting on sam · `+` done
+````
+
+If the renderer exits 1, it prints why (an unknown status, a version other than 1, JSON that doesn't parse) and leaves `.list.md` as it was. Fix `.list.json` and run it again. Without Node, say so once and keep `.list.json` current; the pane and the next session can still read it.
+
+## When to update it
+
+Update `.list.json`, with a fresh `updated` time and summary, then regenerate `.list.md`, right after any of these:
+
+- an item is added, removed, reordered, gated or ungated;
+- work on an item starts: an agent is dispatched or you start it yourself;
+- an item finishes (merged and verified) or fails;
+- an agent stops, pauses or resumes;
+- the session stops for a usage limit, wakes from one, or ends;
+- the agent cap changes;
+- a full test run on main finishes.
+
+Refresh the percents whenever you update. Commits alone don't need an update.
+
+## Setting it up
+
+When the user asks for a task list or a progress file, or asks to add something to a list that doesn't exist yet:
+
+1. Gather the open work: this conversation, the session's plan file, specs in `.task/` whose status isn't `done`, a handover file if there is one, unmerged branches (`git branch --no-merged`), and the agents still running.
+2. Give each item a status: in progress, queued, waiting on the user, or done (finished this session), using "Queued or gated" below.
+3. Write `.list.json`, render `.list.md`, and keep both out of git (see "The files").
+4. Reply with the checklist (see "The checklist reply") and the path of `.list.md`.
+
+## Adding an item
+
+When the user says "add X to the list", "queue X" or "put X on the list":
+
+1. Give it the next number. Put it at the end of the queue unless the user says where ("next", "before 4", "after the export work") or it depends on an item further down.
+2. Decide whether it's queued or gated (next section). When the user says it needs brainstorming, questions or their input, it's gated on "you here for question rounds".
+3. Update `.list.json`, render `.list.md`, and confirm in one line, such as `Added 9. Map legend: queued, after 4.` or `Added 10. Pricing page: waits for your go.`
+4. If it's queued, ready, and a slot is free, start it (see "Working the queue").
+
+## Queued or gated
+
+Every open item that isn't running is one of two kinds.
+
+**Queued** items may start without asking: in queue order, when a slot is free and every item they depend on is done. A queued item can wait on another queued item (`after 3`) and stays queued; it starts once that item is done.
+
+**Gated** items wait for something only the user can give. Their status is `waiting`, and the gate goes in their `detail`:
+
+- **your go**: the user wants to decide when it starts, or it changes something the user should sign off on, such as deleting data, publishing, or spending money.
+- **you here for question rounds**: it goes through `session-kit:brainstorm`, whose questions need the user at the keyboard.
+- **your answer to "<question>"**: an open question blocks it.
+- **the item or event it waits on**, such as `5, which needs your go` or `the 2.0 release`: it depends on a gated item or on something outside the list.
+
+A new item is queued unless the user says to wait, it needs one of the gates above, or its first step can't be taken without the user.
+
+Gated items never start on their own, autonomous mode included. Autonomous mode decides how to do queued work; it doesn't lift gates. Wake-ups and heartbeats skip gated items.
+
+A gate lifts when the user gives the go, answers the question, or is back for the question rounds. Move the item to the queue, or start it if a slot is free, and say so in one line. For question rounds, run `session-kit:brainstorm` with the user. After their go on the spec, the item runs as the spec's plan, and its `detail` names the spec (`.task/<name>.md`).
+
+## The checklist reply
+
+When the user asks for status ("checklist me", "status", "what's running", "what's queued", "progress"):
+
+1. Refresh first: check each running agent and background job, the git log on main, recent merges and the last test results. Update the percents in `.list.json` and render `.list.md`.
+2. Reply with the checklist in three parts, matching the list:
+   - **Done**: what's merged and verified.
+   - **In progress**: each item with a rough percent and a text bar.
+   - **Not started**: the queued items in order, each with when it starts, then the items waiting on the user, each with its gate.
+
+   Keep the lines short and in plain words. When nothing runs, give the reason from the summary's `Running` value. A narrow question ("what's running", "what's queued") gets just that part, unless the user asked for the checklist.
+
+Estimate a percent from the plan steps done, the agent's last report and the commits on its branch. Store it as a whole number in `progress`. In the reply, show it as a ten-cell bar, one cell filled per 10%, rounded down: `[███░░░░░░░] 35%`. An item never shows 100% in progress. It moves to Done once it's merged and verified.
+
+## Ticking items off
+
+An item is done when it's merged into main (or shipped, if that's how the project defines done) and verified: the tests pass and the change does what the item asked for.
+
+When the user says an item is already done ("this is fixed already", "5 landed yesterday"), check before you tick it:
+
+- the git log of main, and other branches with `git log --oneline --all --grep=<words>`;
+- the code: open the file and confirm the fix or feature is there;
+- releases, when the item is one: tags, `gh release list`, the CHANGELOG.
+
+If it holds, mark it done, drop it from the queue, and take it out of any scheduled wake-up or heartbeat prompt that would start it: find the job with `CronList`, delete it with `CronDelete`, and create it again without that item. Say in one line what confirmed it. If it doesn't hold, say what's missing and keep the item open. If the user still says to tick it, mark it done and say it was ticked on their word.
+
+## Working the queue
+
+- **Single-agent**: when you finish an item, take the next queued item whose dependencies are done, and keep going in order.
+- **Multi-agent**: dispatch from the queue, keeping to `agentCap` in the state file (see "Multi-agent" in `session-kit:start`). Fill free slots when an agent finishes, after a wake-up from a usage stop, on each heartbeat fire, and when an item is added or a gate lifts. Take items in queue order. An item whose dependencies aren't done, or whose files overlap a running agent's, keeps its place and waits for the next slot. When more items are ready than there are slots, the start skill's rule applies: start first the ones that unblock the most other work.
+- The usage stops in `session-kit:start` hold. At a stop, start nothing new. The summary's `Next wake` says when work resumes, and the queued items' `detail` says when they start. Name `.list.json` in the wake-up prompt, so the wake-up takes the queue from the file.
+- Update the list after each start.
+
+## Discord
+
+When Discord is on for the session (see `session-kit:discord`), post every time an item is checked off (merged and verified, or confirmed done when the user said so): one line naming the item, then the full checklist. These posts always carry `--ping`, so the user is @mentioned; they don't need to ask for it. Pass the text on stdin:
+
+```bash
+~/.claude/session-kit/bin/sk-discord send --session <id> --ping - <<'EOF'
+Done: 3. GPX import (merged, 812/812 tests green).
+
+<the checklist>
+EOF
+```
+
+When nothing is left running or queued after the item, add `--done` too, which stops the hourly check-ins. Every other post follows the discord skill's rule and pings only when the user asked to be pinged.
+
+## With the other skills
+
+- **Handover**: `session-kit:handover` builds its checklist from `.list.json`, and anything it finds while checking facts goes into both, so the list matches the handover file afterward.
+- **Brainstorm**: items gated on question rounds go through `session-kit:brainstorm`, and their spec's path goes in their `detail`.
+- **Start and autonomous mode**: wake-ups and heartbeats that start queued work take it from `.list.json`, in order, and skip gated items.
+- **After a summary of the chat or a resume**: `.list.json` is the source of truth for the queue. Read it again before starting anything. The session-start hook names it when a session starts in the folder that holds it.
