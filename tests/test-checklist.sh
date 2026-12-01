@@ -112,6 +112,19 @@ for want in "░░░░░░░░░░ 0%" "█████████░ 
 done
 if [ "$(grep -c -F '░░░░░░░░░░ 0%' "$D/.list.md")" -eq 2 ]; then pass "no progress counts as 0%"; else fail "no progress counts as 0%"; fi
 
+echo "== render: long text is cut to fit one line"
+new_dir long
+cat > "$D/.list.json" <<'JSON'
+{"version":1,"project":"P","owner":"","updated":"2026-11-30T08:00:00-08:00","items":[
+ {"status":"waiting","id":"1","title":"Rework the whole onboarding flow for new teams","detail":"needs your answer: which plan tier gets the trial and for how long?"},
+ {"status":"queued","id":"2","title":"Exactly thirty-two characters ok","detail":"exactly forty characters fit in one cell"}]}
+JSON
+render
+expect_status "long text exits 0" 0
+for want in "Rework the whole onboarding flo…" "needs your answer: which plan tier gets…" "Exactly thirty-two characters ok" "exactly forty characters fit in one cell"; do
+  if grep -q -F -e "$want" "$D/.list.md"; then pass "renders $want"; else fail "renders $want" "$(cat "$D/.list.md")"; fi
+done
+
 echo "== render: bad input leaves .list.md alone"
 new_dir bad
 printf 'old\n' > "$D/.list.md"
