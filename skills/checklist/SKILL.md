@@ -47,7 +47,12 @@ This skill keeps the session's task queue and its status checklist together, in 
     { "status": "in_progress", "id": "3", "title": "GPX import", "detail": "agent on feat/gpx-import", "progress": 60 },
     { "status": "queued", "id": "4", "title": "GPX export", "detail": "after 3", "progress": null },
     { "status": "waiting", "id": "5", "title": "Pricing page", "detail": "needs your OK to publish", "progress": null },
-    { "status": "done", "id": "1", "title": "Offline map tiles", "detail": "9c1e2f0", "progress": 100 }
+    { "status": "done", "id": "2", "title": "Trail search", "detail": "4d7b1a2", "progress": 100, "doneAt": "2026-11-30T11:05:00-08:00" }
+  ],
+  "archive": [
+    { "date": "2026-11-29", "items": [
+      { "status": "done", "id": "1", "title": "Offline map tiles", "detail": "9c1e2f0", "progress": 100, "doneAt": "2026-11-29T16:40:00-08:00" }
+    ] }
   ]
 }
 ```
@@ -68,7 +73,8 @@ This skill keeps the session's task queue and its status checklist together, in 
   - `detail`: one short phrase, 40 characters at most, so the row fits on one line. For an item in progress, who works on it (an agent, a cloud agent, or `me` in a single-agent session) and the branch. For a queued item, when it starts: `next`, `after 3`, `when a slot frees`, or a time during a usage stop (`starts 12:01 AM Tue`). For a waiting item, what the user has to give, starting with `needs` (see "Queued or gated"). For a done item, the merge commit or the release.
   - The renderer cuts a longer title or detail and ends it with `…`, so a cut never hides what the user needs: put that first.
   - `progress`: a whole percent for an item in progress (see "The checklist reply"), `100` when done, and `null` otherwise.
-- When there are more than about 20 done items, fold the oldest into one, such as `{ "status": "done", "id": "", "title": "14 earlier items", "detail": "git log", "progress": 100 }`.
+  - `doneAt`: for a done item, when it was finished, in the same format as `updated`. Set it when you mark the item done.
+- **`archive`**: done items from earlier days, one entry per day, newest first: `date` is the local day (`2026-11-29`) and `items` the items finished that day. The renderer fills it: each time it runs, it moves every done item finished before today out of `items` and into its day here, and saves `.list.json`. A done item without `doneAt` gets the current time and moves the next day. Never delete archived items; they stay on the checklist.
 
 When the session has a `checklist_update` tool (a desktop-app pane provides it), you may use it instead of editing `.list.json` by hand. It writes the same file. Regenerate `.list.md` after it as after any other write.
 
@@ -97,16 +103,26 @@ The header row and its dashed rule have no mark and stay uncolored. The example 
 **Updated 2:50 PM PST, Mon Nov 30 2026** · main `31844a1` · Last full check **812/812 green** · Running **2 agents** · Agents at once **2 max**
 
 ```diff
-   STATUS          #  TASK               WHERE / WAITS FOR         PROGRESS
-   --------------  -  -----------------  ------------------------  --------------
-!  IN PROGRESS     3  GPX import         agent on feat/gpx-import  ██████░░░░ 60%
-@@ QUEUED          4  GPX export         after 3                                  @@
--  WAITING ON SAM  5  Pricing page       needs your OK to publish
-+  DONE            1  Offline map tiles  9c1e2f0                   100%
+   STATUS          #  TASK          WHERE / WAITS FOR         PROGRESS
+   --------------  -  ------------  ------------------------  --------------
+!  IN PROGRESS     3  GPX import    agent on feat/gpx-import  ██████░░░░ 60%
+@@ QUEUED          4  GPX export    after 3                                  @@
+-  WAITING ON SAM  5  Pricing page  needs your OK to publish
++  DONE            2  Trail search  4d7b1a2                   100%
 ```
 
 Key: `!` in progress · `@@` queued (starts on its own) · `-` waiting on sam · `+` done
+
+## Archive
+
+**Sun Nov 29 2026**
+
+```diff
++  1  Offline map tiles  9c1e2f0
+```
 ````
+
+Today's done items stay in the table. From the next day they're listed under Archive, by day, newest first.
 
 If the renderer exits 1, it prints why (an unknown status, a version other than 1, JSON that doesn't parse) and leaves `.list.md` as it was. Fix `.list.json` and run it again. Without Node, say so once and keep `.list.json` current; the pane and the next session can still read it.
 
@@ -120,7 +136,8 @@ Update `.list.json`, with a fresh `updated` time and summary, then regenerate `.
 - an agent stops, pauses or resumes;
 - the session stops for a usage limit, wakes from one, or ends;
 - the agent cap changes;
-- a full test run on main finishes.
+- a full test run on main finishes;
+- the session starts, resumes or wakes in a new day, so yesterday's done items move to the archive.
 
 Refresh the percents whenever you update. Commits alone don't need an update.
 

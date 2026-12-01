@@ -11,6 +11,12 @@
 // The time in `updated` is shown in 12-hour local time (the TZ variable
 // picks the zone).
 //
+// Done items finished on an earlier day than today move from "items" into
+// "archive", one entry per day, newest first, and .list.json is saved with
+// the move. A done item without a "doneAt" time gets the current one, so it
+// is archived the next day. The archive is listed under the table, by day.
+// SK_LIST_NOW sets the current time, for tests.
+//
 // Needs only Node. On bad input it prints why to stderr, exits 1, and
 // leaves .list.md as it was.
 
@@ -44,6 +50,71 @@ function bar(progress) {
   const p = Math.max(0, Math.min(100, Math.round(Number(progress) || 0)));
   const full = Math.floor(p / 10);
   return "█".repeat(full) + "░".repeat(10 - full) + ` ${p}%`;
+}
+
+// "2026-11-30": the calendar day of a time in the local time zone.
+function localDay(d) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit" })
+      .formatToParts(d).map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+// The current time as an ISO 8601 timestamp with the local offset.
+function isoLocal(d) {
+  const off = -d.getTimezoneOffset();
+  const two = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+    }).formatToParts(d).map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}` +
+    `${off < 0 ? "-" : "+"}${two(off / 60)}:${two(off % 60)}`;
+}
+
+// Moves done items finished before today into list.archive. Returns true
+// when the list changed.
+function archiveDone(list, now) {
+  let changed = false;
+  const today = localDay(now);
+  const keep = [];
+  for (const item of list.items ?? []) {
+    if (item?.status !== "done") { keep.push(item); continue; }
+    let at = new Date(item.doneAt);
+    if (!item.doneAt || Number.isNaN(at.getTime())) {
+      item.doneAt = isoLocal(now);
+      at = now;
+      changed = true;
+    }
+    const day = localDay(at);
+    if (day >= today) { keep.push(item); continue; }
+    list.archive ??= [];
+    let entry = list.archive.find((e) => e?.date === day);
+    if (!entry) {
+      entry = { date: day, items: [] };
+      list.archive.push(entry);
+      list.archive.sort((a, b) => String(b?.date).localeCompare(String(a?.date)));
+    }
+    (entry.items ??= []).push(item);
+    changed = true;
+  }
+  if (changed) list.items = keep;
+  return changed;
+}
+
+// "Mon Nov 30 2026" for a "2026-11-30" day.
+function formatDay(day) {
+  const d = new Date(`${day}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return text(day);
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+    }).formatToParts(d).map((x) => [x.type, x.value]),
+  );
+  return `${p.weekday} ${p.month} ${p.day} ${p.year}`;
 }
 
 // "5:20 PM PST, Mon Nov 30 2026" in the local time zone.
@@ -81,6 +152,8 @@ function render(list) {
   if (!Array.isArray(items)) throw new InputError('"items" isn\'t a list');
   const summary = list.summary ?? [];
   if (!Array.isArray(summary)) throw new InputError('"summary" isn\'t a list');
+  const archive = list.archive ?? [];
+  if (!Array.isArray(archive)) throw new InputError('"archive" isn\'t a list');
   const owner = text(list.owner) || "you";
   items.forEach((item, i) => {
     if (!GROUPS.some((g) => g.status === item?.status)) {
@@ -123,7 +196,24 @@ function render(list) {
   }
   out.push("```", "");
   out.push(`Key: \`!\` in progress · \`@@\` queued (starts on its own) · \`-\` waiting on ${owner} · \`+\` done`);
+
+  const days = archive.filter((e) => Array.isArray(e?.items) && e.items.length > 0);
+  if (days.length > 0) out.push("", "## Archive");
+  for (const entry of days) {
+    const cells = entry.items.map((i) => [text(i?.id), cut(text(i?.title), MAX_TITLE), cut(text(i?.detail), MAX_DETAIL)]);
+    const w = [0, 1].map((c) => Math.max(...cells.map((r) => width(r[c]))));
+    out.push("", `**${formatDay(entry.date)}**`, "", "```diff");
+    for (const r of cells) out.push(("+  " + pad(r[0], w[0] + GAP) + pad(r[1], w[1] + GAP) + r[2]).trimEnd());
+    out.push("```");
+  }
   return out.join("\n") + "\n";
+}
+
+// Write a temporary file and rename it, so a reader never sees half a file.
+function save(path, data) {
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, data);
+  renameSync(tmp, path);
 }
 
 function main() {
@@ -136,11 +226,13 @@ function main() {
   } catch (e) {
     throw new InputError(e.code === "ENOENT" ? `no .list.json in ${dir}` : `can't read ${src}: ${e.message}`);
   }
+  const now = process.env.SK_LIST_NOW ? new Date(process.env.SK_LIST_NOW) : new Date();
+  if (Number.isNaN(now.getTime())) throw new InputError(`SK_LIST_NOW isn't a time: ${process.env.SK_LIST_NOW}`);
+  render(list); // checks the input before anything moves
+  const changed = archiveDone(list, now);
   const md = render(list);
-  // Write a temporary file and rename it, so a reader never sees half a file.
-  const tmp = `${dest}.${process.pid}.tmp`;
-  writeFileSync(tmp, md);
-  renameSync(tmp, dest);
+  if (changed) save(src, JSON.stringify(list, null, 2) + "\n");
+  save(dest, md);
 }
 
 try {
