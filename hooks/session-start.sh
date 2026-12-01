@@ -4,9 +4,10 @@
 # Prints context for the model on stdout; Claude Code adds a SessionStart
 # hook's plain stdout to the session's context. It prints the session id and
 # state file path, asks for the start skill on a new session, restates the
-# saved setup after a resume or a summary of the chat, and loads the user's
-# rules file. It also prunes old state files. At the end it passes its input
-# on to workflow-ignore.sh and then discord.sh, and adds their lines, if any.
+# saved setup after a resume or a summary of the chat, names a .list.json task
+# file in the session's folder, and loads the user's rules file. It also
+# prunes old state files. At the end it passes its input on to
+# workflow-ignore.sh and then discord.sh, and adds their lines, if any.
 #
 # Needs only bash and POSIX tools. It must never fail the session, so every
 # path exits 0.
@@ -45,6 +46,29 @@ json_cap() {
   printf '%s' "$1" |
     sed -n -E 's/(^|.*[^\\])"agentCap"[[:space:]]*:[[:space:]]*(null|[0-9]+)[[:space:]]*[,}].*/\2/p' |
     head -n 1
+}
+
+# unescape <json string body>: undo the escapes a path can hold.
+unescape() { printf '%s' "$1" | sed -e 's/\\"/"/g' -e 's/\\\//\//g' -e 's/\\\\/\\/g'; }
+
+# print_list <flattened hook input>: if the session's folder (cwd) holds
+# the session-kit:checklist task queue, .list.json (or only its rendered
+# .list.md), name it.
+print_list() {
+  local cwd file
+  cwd=$(json_str "$1" cwd)
+  [ -n "$cwd" ] || return 0
+  cwd=$(unescape "$cwd")
+  cwd=${cwd%/}
+  if [ -f "$cwd/.list.json" ]; then
+    file=.list.json
+  elif [ -f "$cwd/.list.md" ]; then
+    file=.list.md
+  else
+    return 0
+  fi
+  printf 'Task list: %s/%s holds this project'"'"'s task queue and status checklist. Read it before starting work, and keep it current as the session-kit:checklist skill describes. Waiting items never start on their own.\n' \
+    "$cwd" "$file"
 }
 
 file_size() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
@@ -188,6 +212,7 @@ main() {
       ;;
   esac
 
+  print_list "$input"
   print_rules "$state_dir" "$sid"
   print_hook "$raw" workflow-ignore.sh
   print_hook "$raw" discord.sh session-start

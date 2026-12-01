@@ -229,6 +229,40 @@ run_hook "$SESSION_START" "$(start_input s-fork fork)"
 expect_lacks "fork doesn't ask for the start skill" "$START_LINE"
 expect_has "fork says not to ask again" "$NO_ASK"
 
+echo "== session-start: .list.json task file"
+new_home tasklist
+list_input() { printf '{"session_id":"s-l","cwd":"%s","hook_event_name":"SessionStart","source":"%s"}' "$1" "${2:-startup}"; }
+LIST_LINE="holds this project's task queue and status checklist. Read it before starting work, and keep it current as the session-kit:checklist skill describes. Waiting items never start on their own."
+mkdir -p "$H/proj" "$H/mdonly" "$H/empty" "$H/my proj" "$H/dirlist/.list.json"
+echo '{"version":1}' > "$H/proj/.list.json"
+printf '# Proj progress\n' > "$H/proj/.list.md"
+printf '# Proj progress\n' > "$H/mdonly/.list.md"
+echo '{"version":1}' > "$H/my proj/.list.json"
+for src in startup clear compact resume fork; do
+  run_hook "$SESSION_START" "$(list_input "$H/proj" "$src")"
+  expect_status0 "$src with a .list.json exits 0"
+  expect_line "$src names the .list.json" "Task list: $H/proj/.list.json $LIST_LINE"
+done
+run_hook "$SESSION_START" "$(list_input "$H/mdonly")"
+expect_line "a lone .list.md is named" "Task list: $H/mdonly/.list.md $LIST_LINE"
+run_hook "$SESSION_START" "$(list_input "$H/proj/")"
+expect_has "a cwd with a trailing slash gives one slash" "Task list: $H/proj/.list.json $LIST_LINE"
+run_hook "$SESSION_START" "$(list_input "$(printf '%s' "$H/my proj" | sed 's#/#\\/#g')")"
+expect_has "an escaped cwd with a space is found" "Task list: $H/my proj/.list.json $LIST_LINE"
+run_hook "$SESSION_START" "$(list_input "$H/empty")"
+expect_lacks "no list file, no line" "Task list:"
+run_hook "$SESSION_START" "$(list_input "$H/dirlist")"
+expect_lacks "a .list.json folder isn't named" "Task list:"
+run_hook "$SESSION_START" "$(list_input "$H/missing")"
+expect_status0 "a missing cwd exits 0"
+expect_lacks "a missing cwd names nothing" "Task list:"
+run_hook "$SESSION_START" '{"session_id":"s-l","hook_event_name":"SessionStart","source":"startup"}'
+expect_status0 "no cwd exits 0"
+expect_lacks "no cwd names nothing" "Task list:"
+run_hook "$SESSION_START" "$(list_input "$H/proj")"
+nth() { printf '%s\n' "$OUT" | grep -n -F -e "$1" | head -n 1 | cut -d: -f1; }
+if [ "$(nth "Task list:")" -gt "$(nth "State file:")" ]; then pass "the task list line comes after the session lines"; else fail "the task list line comes after the session lines"; fi
+
 echo "== session-start: cloud agents"
 new_home cloud
 mkdir -p "$(state_dir)"
