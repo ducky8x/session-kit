@@ -2,7 +2,7 @@ import { HelperError, NOT_RUNNING, type CallHelper } from "./client.ts";
 import { type Config, configExists, loadConfig, updateConfig } from "./config.ts";
 import { RestClient, RestError } from "./discord/rest.ts";
 import { installLaunchAgent } from "./launchagent.ts";
-import { NO_MENTIONS } from "./outbound.ts";
+import { NO_MENTIONS, SUPPRESS_NOTIFICATIONS } from "./outbound.ts";
 import type { Clock } from "./clock.ts";
 import { silentLogger } from "./log.ts";
 import type { Paths } from "./paths.ts";
@@ -237,7 +237,7 @@ async function setupServer(args: readonly string[], d: SetupDeps): Promise<numbe
       c.categories = { ...c.categories, ...categories };
     });
     if (fresh) {
-      await api.request("POST", `/channels/${control.id}/messages`, { body: { content: WELCOME, allowed_mentions: NO_MENTIONS } });
+      await api.request("POST", `/channels/${control.id}/messages`, { body: { content: WELCOME, allowed_mentions: NO_MENTIONS, flags: SUPPRESS_NOTIFICATIONS } });
     }
     d.out(`Server: ${g.name} (${g.id})\n`);
     d.out(`Owner: ${display} (@${username}, id ${ownerId}). Only this account's messages reach sessions; confirm it is yours.\n`);

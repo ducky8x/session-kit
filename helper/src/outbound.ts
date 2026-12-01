@@ -24,6 +24,12 @@ export function allowedMentionsFor(entry: Pick<OutboxEntry, "ping">): AllowedMen
   return entry.ping === undefined ? NO_MENTIONS : { parse: [], users: [entry.ping] };
 }
 
+/**
+ * Discord's message flag for `@silent` posts: the message shows up in the channel but sends no push or desktop
+ * notification, whatever the server's notification setting. Every post but a ping carries it.
+ */
+export const SUPPRESS_NOTIFICATIONS = 1 << 12;
+
 /** The mention a ping post starts with. */
 export function mentionOf(userId: string): string {
   return `<@${userId}> `;
@@ -385,7 +391,11 @@ export class Outbox {
       }
       try {
         const message = await this.d.rest.request<{ id: string }>("POST", `/channels/${channelId}/messages`, {
-          body: { content: entry.content, allowed_mentions: allowedMentionsFor(entry) },
+          body: {
+            content: entry.content,
+            allowed_mentions: allowedMentionsFor(entry),
+            ...(entry.ping === undefined ? { flags: SUPPRESS_NOTIFICATIONS } : {}),
+          },
         });
         this.drop(entry);
         this.failures = 0;
