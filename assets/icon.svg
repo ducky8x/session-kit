@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>session-kit</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e2235"/>
+      <stop offset="1" stop-color="#0f1119"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef0f6"/>
+    </linearGradient>
+  </defs>
+
+  <!-- tile -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <g transform="translate(-10 -8)">
+  <!-- the sessions behind: two cards, stepped up and to the right -->
+  <rect x="150" y="92" width="262" height="196" rx="30" fill="#3b4262"/>
+  <rect x="125" y="124" width="262" height="196" rx="30" fill="#5a6390"/>
+
+  <!-- the front session -->
+  <rect x="100" y="156" width="262" height="226" rx="30" fill="url(#front)"/>
+  <!-- title bar dots -->
+  <circle cx="134" cy="186" r="8" fill="#d6d9e6"/>
+  <circle cx="160" cy="186" r="8" fill="#d6d9e6"/>
+  <circle cx="186" cy="186" r="8" fill="#d6d9e6"/>
+  <!-- prompt chevron and cursor -->
+  <path d="M138 240 L186 276 L138 312" fill="none" stroke="#f26b3a" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="206" y="300" width="72" height="22" rx="11" fill="#2a2f45"/>
+
+  <!-- done badge -->
+  <circle cx="370" cy="372" r="62" fill="#0f1119"/>
+  <circle cx="370" cy="372" r="50" fill="#34c77b"/>
+  <path d="M347 373 L364 390 L395 356" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
