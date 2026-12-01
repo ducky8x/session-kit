@@ -195,17 +195,17 @@ If it holds, mark it done, drop it from the queue, and take it out of any schedu
 
 ## Discord
 
-When Discord is on for the session (see `session-kit:discord`), post every time an item is checked off (merged and verified, or confirmed done when the user said so): one line naming the item, then the full checklist. These posts always carry `--ping`, so the user is @mentioned; they don't need to ask for it. Pass the text on stdin:
+When Discord is on for the session (see `session-kit:discord`), post every time an item is checked off (merged and verified, or confirmed done when the user said so): one line naming the item, then the full checklist. Like every other post, it goes without `--ping`: it shows up silently and mentions no one. Pass the text on stdin:
 
 ```bash
-~/.claude/session-kit/bin/sk-discord send --session <id> --ping - <<'EOF'
+~/.claude/session-kit/bin/sk-discord send --session <id> - <<'EOF'
 Done: 3. GPX import (merged, 812/812 tests green).
 
 <the checklist>
 EOF
 ```
 
-When nothing is left running or queued after the item, add `--done` too, which stops the hourly check-ins. Every other post follows the discord skill's rule and pings only when the user asked to be pinged.
+When nothing is left running or queued after the item, add `--done` too, which stops the hourly check-ins. Add `--ping` only when the user asked to be pinged about that item (see the discord skill).
 
 ## With the other skills
 

@@ -153,7 +153,7 @@ describe("setup server", () => {
     expect(welcome).toHaveLength(1);
     expect(welcome[0]!.content).toContain(NOTIFICATION_REMINDER);
     expect(NOTIFICATION_REMINDER).toBe(
-      "Keep Discord notifications on, and set this server to All Messages (server name > Notification Settings). The bot @mentions you only when you ask a session to ping you, so with any other setting most posts don't notify you.",
+      "Keep Discord notifications on. Posts arrive silently, so they show up without notifying you. A post you ask a session to ping you about @mentions you, and that one does notify you.",
     );
     expect(welcome[0]!.content).toContain("Keep this server to yourself");
     expect(welcome[0]!.allowed_mentions).toEqual({ parse: [] });

@@ -91,7 +91,7 @@ Run `~/.claude/session-kit/bin/sk-discord setup launch-agent`. It installs the L
 
 ## 7. Notifications
 
-Tell the user, in these words: "Keep Discord notifications on, and set this server to All Messages (server name > Notification Settings). The bot @mentions you only when you ask a session to ping you, so with any other setting most posts don't notify you." The welcome post in `#session-kit` says the same.
+Tell the user, in these words: "Keep Discord notifications on. Posts arrive silently, so they show up without notifying you. A post you ask a session to ping you about @mentions you, and that one does notify you." The welcome post in `#session-kit` says the same.
 
 Then tell them three more things:
 

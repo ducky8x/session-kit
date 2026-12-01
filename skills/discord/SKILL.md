@@ -107,10 +107,10 @@ Post with `~/.claude/session-kit/bin/sk-discord send --session <id> [--ping] "<t
 
 - Post when a task finishes, when something fails or you're stuck, and when a long run ends. Never post frequent progress updates.
 - When the user asks to be told about something ("ping me when it's ready", "notify me", "let me know when the tests pass"), post in this session's channel when it happens, and tell them at the keyboard too. That post answers their request, so it doesn't count as a progress update. Write the request down in a file the session keeps, such as its plan or notes file, so it survives a summary of the chat.
-- When the user asks to be pinged or @mentioned ("ping me when it's done", "@ me when the tests pass"), add `--ping` to that post, and note the ping wherever you wrote the request down. The helper puts an @mention of them at the start, so Discord notifies them even if the server isn't set to All Messages. Checklist completions are the one default: when a project keeps a task list (`session-kit:checklist`), the post for each item checked off carries `--ping` without being asked. Post everything else without `--ping`: those posts mention no one. If `send` prints a line starting `Not pinged:`, `config.json` has no owner id and the post went out without the mention; tell the user at the keyboard once.
+- When the user asks to be pinged or @mentioned ("ping me when it's done", "@ me when the tests pass"), add `--ping` to that post, and note the ping wherever you wrote the request down. The helper puts an @mention of them at the start and sends it as a normal message, so Discord notifies them. Post everything else without `--ping`, checklist completions included: those posts are silent and mention no one, so they show up in the channel without a notification. If `send` prints a line starting `Not pinged:`, `config.json` has no owner id and the post went out without the mention; tell the user at the keyboard once.
 - Add `--done` to the last post of a finished task. That stops the hourly check-ins.
-- Posts go out at once, whether or not the user is at the computer.
-- If the user set `holdWhileAtComputer` in `config.json`, the helper holds posts while they're at the computer, unless they wrote in this session's channel in the last 30 minutes. A held post goes out once they've been away 5 minutes and is dropped if they use the computer first. `send` then prints a line starting `Held:` and exits 0. That isn't an error: don't post it again, and tell the user at the keyboard as usual.
+- Posts go out at once, whether or not the user is at the computer. So do questions, reminders, permission prompts and check-ins.
+- If the user set `holdWhileAtComputer` in `config.json`, the helper holds all of these while they're at the computer, unless they wrote in this session's channel in the last 30 minutes. A held post goes out once they've been away 5 minutes and is dropped if they use the computer first. `send` then prints a line starting `Held:` and exits 0. That isn't an error: don't post it again, and tell the user at the keyboard as usual.
 - Lead with the result and keep it short. The helper splits posts over 2,000 characters, so send the whole text; nothing is cut.
 - Never post tokens, passwords, keys or file contents. Code only as a short snippet.
 
@@ -118,7 +118,7 @@ Exit codes from `send`: 0 posted, queued or held; 1 an error; 2 the helper isn't
 
 ### Questions
 
-Questions reach Discord on their own: a hook records each `AskUserQuestion`, and the helper posts it once the user has been away from the computer for 5 minutes, unless it was answered at the keyboard first. Don't post questions yourself, and ask at the keyboard as usual.
+Questions reach Discord on their own: a hook records each `AskUserQuestion`, and the helper posts it at once (with `holdWhileAtComputer` on, once the user has been away 5 minutes, unless it was answered at the keyboard first). Don't post questions yourself, and ask at the keyboard as usual.
 
 While the dialog is open, a Discord answer waits until it closes. If the dialog closes unanswered, the question stays open on Discord. For that question, this replaces the start skill's rule that an unanswered question means working autonomously and asking nothing more: keep working on whatever doesn't need the answer, end the turn if nothing is left, and wait for an `answer` or `autonomous` event.
 

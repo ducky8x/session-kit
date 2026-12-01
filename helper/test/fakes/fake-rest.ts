@@ -24,6 +24,8 @@ export interface FakeMessage {
   channel_id: string;
   content: string;
   allowed_mentions?: unknown;
+  /** Message flags sent with the post, such as 4096 (SUPPRESS_NOTIFICATIONS). */
+  flags?: unknown;
   author: { id: string; bot: boolean };
   edited: boolean;
   /** 0 a plain message, 19 a reply. */
@@ -287,6 +289,7 @@ export class FakeDiscordRest {
         channel_id: channel.id,
         content: body.content,
         allowed_mentions: body.allowed_mentions,
+        ...(body.flags === undefined ? {} : { flags: body.flags }),
         author: { id: BOT_ID, bot: true },
         edited: false,
       };

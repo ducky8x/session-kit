@@ -3,8 +3,9 @@
 ## Unreleased
 
 - New skill, `/session-kit:checklist`, keeps the session's task queue and status checklist in `.list.json` at the top of the project and renders it to `.list.md`: a summary line and one aligned table in a `diff` code block, colored by status. Every open item is queued or waiting on you. Queued items start on their own, in order and within the agent cap, including after a usage-limit wake-up; items waiting on you never start by themselves, even in autonomous mode. "checklist me" or "status" gets the checklist with a percent and a bar for each item in progress, "add X to the list" adds an item, and an item you say is already done is checked against git, the code or the releases first. Both files stay out of git. The renderer needs Node.
-- With Discord on, each item checked off on the task list posts one line and the full checklist with an @mention of you, without being asked. Other posts still ping only when you ask.
+- With Discord on, each item checked off on the task list posts one line and the full checklist.
 - The session-start hook names a `.list.json` (or a lone `.list.md`) in the session's folder, so new sessions, resumes and summaries of the chat pick up the queue.
+- Discord posts stream in: questions, their reminders, permission prompts and check-ins go out as they happen instead of waiting until you've been away 5 minutes. Every post is silent, so it shows up without a notification, and none @mentions you. A post you asked to be pinged about (`send --ping`) is the one that still notifies. `holdWhileAtComputer` in `config.json` brings back the wait.
 - `/session-kit:handover` builds its checklist from the task list and updates the list with what its fact check finds. The start and autonomous-mode skills take queued work from the task list after a wake-up, on the heartbeat and when an agent slot frees.
 
 ## 0.3.2 - 2026-11-30

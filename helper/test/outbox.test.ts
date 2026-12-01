@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { RestClient } from "../src/discord/rest.ts";
 import { memoryLogger } from "../src/log.ts";
-import { HOLD_CHECK_MS, Outbox, type OutboxEntry, OUTBOX_MAX_AGE_MS, formatTime } from "../src/outbound.ts";
+import { HOLD_CHECK_MS, Outbox, type OutboxEntry, OUTBOX_MAX_AGE_MS, SUPPRESS_NOTIFICATIONS, formatTime } from "../src/outbound.ts";
 import { Presence } from "../src/presence.ts";
 import { FakeClock } from "./fakes/fake-clock.ts";
 import { type FakeIdle, fakeIdle } from "./fakes/fake-idle.ts";
@@ -291,6 +291,25 @@ describe("Outbox ping posts", () => {
     expect(kit.fake.posted(channel.id).map((m) => [m.content, m.allowed_mentions])).toEqual([
       [`<@${OWNER}> Build done`, { parse: [], users: [OWNER] }],
       [`plain, with <@${OWNER}> and @everyone typed by the session`, { parse: [] }],
+    ]);
+  });
+
+  test("every post but a ping is silent: it shows up without a notification", async () => {
+    const kit = await setup();
+    const channel = kit.fake.addChannel({ name: "work-cli" });
+    kit.channels.set("s1", channel.id);
+    kit.outbox.enqueue([
+      { target: "s1", content: "Tests pass." },
+      { target: "s1", content: `<@${OWNER}> Build done`, ping: OWNER },
+      { target: "s2", content: "status" },
+    ]);
+    kit.channels.set("s2", channel.id);
+    kit.outbox.setOnline(true);
+    await kit.outbox.idle();
+    expect(kit.fake.posted(channel.id).map((m) => [m.content, m.flags])).toEqual([
+      ["Tests pass.", SUPPRESS_NOTIFICATIONS],
+      [`<@${OWNER}> Build done`, undefined],
+      ["status", SUPPRESS_NOTIFICATIONS],
     ]);
   });
 

@@ -38,6 +38,8 @@ export interface DaemonKitOptions {
   home?: string;
   /** How old a message may be and still be handed on by the catch-up after a new gateway session. */
   catchUpMaxAgeMs?: number;
+  /** Turn `holdWhileAtComputer` on in config.json, so posts wait while the user is at the computer. */
+  hold?: boolean;
 }
 
 /**
@@ -64,6 +66,7 @@ export async function daemonKit(o: DaemonKitOptions = {}) {
     ...defaultConfig(),
     enabled: o.enabled ?? true,
     offered: true,
+    ...(o.hold ? { holdWhileAtComputer: true } : {}),
     guildId: o.noGuild ? null : GUILD_ID,
     ownerId: OWNER_ID,
     controlChannelId: control.id,
