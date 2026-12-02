@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3 - 2026-12-01
 
 - A task you give while a usage stop holds is queued for when the stop lifts, such as 12:01 AM for the daily weekly share, instead of being started, autonomous mode included. Saying "do it now" (or "don't wait for midnight") starts that one task anyway. Claude now checks usage whenever a new request arrives.
 - New skill, `/session-kit:checklist`, keeps the session's task queue and status checklist in `.list.json` at the top of the project and renders it to `.list.md`: a summary line and one aligned table in a `diff` code block, colored by status. Every open item is queued or waiting on you. Queued items start on their own, in order and within the agent cap, including after a usage-limit wake-up; items waiting on you never start by themselves, even in autonomous mode. "checklist me" or "status" gets the checklist with a percent and a bar for each item in progress, "add X to the list" adds an item, and an item you say is already done is checked against git, the code or the releases first. Both files stay out of git. The renderer needs Node.
