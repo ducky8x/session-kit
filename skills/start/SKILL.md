@@ -195,7 +195,7 @@ When `cloud.on` is true in the state file, read `${CLAUDE_SKILL_DIR}/cloud.md` b
 
 These rules hold in the main session for its whole life, whatever the workflow. They need `mcp__ccd_session_mgmt__get_usage` (the Claude desktop app). Without it, skip them and say once that usage stops are off in this surface.
 
-Check usage when work starts, then at least once an hour and before starting each large piece of work (a dispatch, a full test run). In `plan.windows`, read `percentUsed` and `resetsAt` of the `5-hour limit` window and of the `Weekly · all models` window.
+Check usage when work starts, when each new request from the user arrives, then at least once an hour and before starting each large piece of work (a dispatch, a full test run). In `plan.windows`, read `percentUsed` and `resetsAt` of the `5-hour limit` window and of the `Weekly · all models` window.
 
 **Today's weekly share** (when `weekly` is `"daily"`): the weekly window spans 7 days but touches 8 calendar days when it doesn't reset at local midnight, since the reset day is split in two. Count the days in local time:
 
@@ -225,6 +225,15 @@ day=$(( ( $(date +%s) - mid ) / 86400 + 1 )); echo "days=$days day=$day"
    Then clear out the background jobs that only matter while work runs, since a pause makes them useless: delete the heartbeat and any other recurring check-in (`CronDelete`), delete any wake-up for a stop that isn't the one holding the session (a 5-hour wake-up during a daily-share pause, for example), and stop loggers and watchers that only track running work. Keep keep-awake, so the wake-up fires on time, plus listeners for the user's messages and servers the user uses. Write in the wake-up's prompt what to restart, and save the paused state in the state file. There's then one job left: the wake-up.
 
    When it fires, check usage again. If no stop applies, resume the paused work with the new share: first restart the jobs the pause removed (the heartbeat, loggers, the next 5-hour wake-up), then resume the work: a single-agent session continues where it stopped; a multi-agent session resumes the agents it told to stop and starts the queued work, never running more than `agentCap` worker agents at once. Queued work comes from the project's `.list.json` when it has one. If a stop still applies, schedule the next wake-up the same way.
+
+**New tasks during a stop.** While a stop holds, a new task from the user is queued, not started, even when it's small and even in autonomous mode. Asking for the task is not permission to go past the stop.
+
+1. Before starting any new task, check usage. If a stop applies, don't edit files, dispatch agents, run builds or test suites, or commit for it.
+2. Add it to the plan file, and to the task list as a queued item when the project keeps one (`detail` such as `starts 12:01 AM Tue`), and put it in the wake-up's prompt. Schedule the wake-up as in step 4 above if none is set.
+3. Say in one line that it's queued, when it starts, and that saying "do it now" starts it right away.
+4. Start it before the wake-up only when the user says so in plain words for this task, such as "do it now", "don't wait for midnight" or "go past the limit". That lifts the stop for that one task only: everything else stays paused, and the next task is queued again.
+
+Answering a question, or reading files to answer one, isn't a task and doesn't wait.
 
 **Reminders.** When the 5-hour or the weekly `percentUsed` first reaches a percent in `remindAt` (80 and 90 by default), tell the user in one line at the keyboard, and in Discord when it's on, with the window, the percent, its reset time and the stop that applies. Remind once per percent per window: keep `reminded` in `usage`, such as `{ "5h:2026-11-30T03:40Z": [80], "week:2026-12-06": [80, 90] }`, keyed by window and reset, and drop keys for windows that have reset.
 
