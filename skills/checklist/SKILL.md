@@ -157,7 +157,7 @@ When the user says "add X to the list", "queue X" or "put X on the list":
 1. Give it the next number. Put it at the end of the queue unless the user says where ("next", "before 4", "after the export work") or it depends on an item further down.
 2. Decide whether it's queued or gated (next section). When the user says it needs brainstorming, questions or their input, it waits with `needs you for questions`.
 3. Update `.list.json`, render `.list.md`, and confirm in one line, such as `Added 9. Map legend: queued, after 4.` or `Added 10. Pricing page: needs your OK to publish.`
-4. If it's queued, ready, and a slot is free, start it (see "Working the queue").
+4. If it's queued, ready, and a slot is free, start it (see "Working the queue"), unless a usage stop holds: then it waits for the wake-up, with its start time in `detail`, unless the user said to do it now (see "New tasks during a stop" in `session-kit:start`).
 
 ## Queued or gated
 
