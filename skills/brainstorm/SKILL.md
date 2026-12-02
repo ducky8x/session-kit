@@ -109,8 +109,13 @@ The results list fails three ways: its behavior cell has a vague line, nothing s
    - **Read the full spec**: they open `.task/<name>.md` and read it.
    - **Simplified version**: you write a short, plain-language summary in chat.
 3. For the full spec, give its path. For the simplified version, write the summary with the spec's structure: what gets built, the parts, the approach and the plan steps, a line or two each, short enough to read in a minute. It never replaces the spec file.
-4. In the same message, ask for the go-ahead with `AskUserQuestion` (header `Go-ahead`), with no default: **Go** or **Change something**. The dialog waits while they read.
+4. In the same message, ask for the go-ahead with `AskUserQuestion` (header `Go-ahead`), with no default:
+   - **Go**: build from the spec.
+   - **Change something**: they say what to change.
+   - **Read it first**: they want time with the spec before deciding.
+   The dialog waits while they read.
 5. On a change (ask what to change if they didn't say), update the spec, log the change in the Decisions log, redo the density check, say in a few lines what changed, and ask for the go-ahead again.
+6. On **Read it first**, leave the status at `awaiting go-ahead`, give the spec's path, and end the turn. When the project keeps a task list (`session-kit:checklist`), mark the task as waiting on the user with the detail `reading the spec`. A later wake-up or heartbeat doesn't start it; only the user's go does.
 
 Only an explicit go starts the work: the user picks Go, or says so in their own words ("go", "build it", "approved"). Silence, an unanswered dialog or praise for one part isn't a go. If a review question goes unanswered, write the simplified version in chat, say that the spec at `.task/<name>.md` is waiting for a go, and end the turn without building anything.
 

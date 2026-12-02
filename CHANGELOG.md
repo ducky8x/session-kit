@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The brainstorm skill's go-ahead question has a third answer, **Read it first**, for when you want time with the spec before deciding. The spec stays waiting for your go, the task list marks it as waiting on you ("reading the spec"), and no wake-up or heartbeat starts it.
+
 ## 0.3.3 - 2026-12-01
 
 - A task you give while a usage stop holds is queued for when the stop lifts, such as 12:01 AM for the daily weekly share, instead of being started, autonomous mode included. Saying "do it now" (or "don't wait for midnight") starts that one task anyway. Claude now checks usage whenever a new request arrives.
