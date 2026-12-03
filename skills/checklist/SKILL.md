@@ -75,8 +75,26 @@ This skill keeps the session's task queue and its status checklist together, in 
   - `progress`: a whole percent for an item in progress (see "The checklist reply"), `100` when done, and `null` otherwise.
   - `doneAt`: for a done item, when it was finished, in the same format as `updated`. Set it when you mark the item done.
 - **`archive`**: done items from earlier days, one entry per day, newest first: `date` is the local day (`2026-11-29`) and `items` the items finished that day. The renderer fills it: each time it runs, it moves every done item finished before today out of `items` and into its day here, and saves `.list.json`. A done item without `doneAt` gets the current time and moves the next day. Never delete archived items; they stay on the checklist.
+- **`usage`** (optional): the weekly usage limit, drawn as a calendar at the bottom of both views. Leave the key out and neither view shows it.
 
-When the session has a `checklist_update` tool (a desktop-app pane provides it), you may use it instead of editing `.list.json` by hand. It writes the same file. Regenerate `.list.md` after it as after any other write.
+  ```json
+  "usage": {
+    "title": "Weekly usage",
+    "resets": "2026-12-05T22:00:00-08:00",
+    "now": { "date": "2026-12-02", "weekly": 68 },
+    "days": [
+      { "date": "2026-12-01", "start": 40, "end": 56 },
+      { "date": "2026-12-02", "start": 56, "end": 68, "cap": 60, "note": "cap 60, then Thursday's share" },
+      { "date": "2026-12-03", "cap": 80, "planned": true }
+    ]
+  }
+  ```
+
+  - `resets`: when the weekly limit resets, in the same format as `updated`.
+  - `now`: today's local day and the weekly percent used so far.
+  - `days`: one entry per day of the usage week. `start` and `end` are the weekly percent when the day began and when it ended (now, for today), so the day used `end - start` points. `cap` is the weekly percent to stop at that day. A future day has only `cap` and `planned: true`; its budget is its cap minus where the day before stops (that day's cap, or its end once it has one). `note` is a few words, such as `resets 10 PM`.
+
+When the session has a `checklist_update` tool (a desktop-app pane provides it), you may use it instead of editing `.list.json` by hand. It writes the same file, and its `usage` operation sets the `usage` block: `day` with `start`, `end`, `cap`, `note` or `planned`, plus `now` and `resets`. Regenerate `.list.md` after it as after any other write.
 
 ## The view: `.list.md`
 
@@ -124,7 +142,22 @@ Key: `!` in progress · `@@` queued (starts on its own) · `-` waiting on sam ·
 
 Today's done items stay in the table. From the next day they're listed under Archive, by day, newest first.
 
-If the renderer exits 1, it prints why (an unknown status, a version other than 1, JSON that doesn't parse) and leaves `.list.md` as it was. Fix `.list.json` and run it again. Without Node, say so once and keep `.list.json` current; the pane and the next session can still read it.
+When the file has `usage`, a Weekly usage block comes last, after the archive. It's a calendar table with a column per weekday, Sunday to Saturday, and a row per week. Each day shows its date, the points it used and the weekly percent at its end. Today's cell is bold and says whether the day went over its cap. Planned days are in italics, with the day's budget and where to stop. Under the table come the day notes, then the current percent and the reset time. For the `usage` example above, with more days filled in:
+
+```markdown
+## Weekly usage
+
+| Sun | Mon | Tue | Wed | Thu | Fri | Sat |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+|  |  |  |  |  |  | Nov 28 · +0 → 0% |
+| 29 · +26 → 26% | 30 · +14 → 40% | Dec 1 · +16 → 56% | **2 · today · +12 → 68% · over cap 60%** | _3 · budget +12, stop at 80%_ | _4 · budget +9, stop at 89%_ | _5 · budget +9, stop at 98%_ |
+
+- Wed Dec 2: cap 60, then Thursday's share
+
+Now **68%** · resets Sat 10 PM
+```
+
+If the renderer exits 1, it prints why (an unknown status, a version other than 1, JSON that doesn't parse, a `usage` that isn't an object) and leaves `.list.md` as it was. Fix `.list.json` and run it again. Without Node, say so once and keep `.list.json` current; the pane and the next session can still read it.
 
 ## When to update it
 
@@ -138,6 +171,7 @@ Update `.list.json`, with a fresh `updated` time and summary, then regenerate `.
 - the agent cap changes;
 - a full test run on main finishes;
 - the session starts, resumes or wakes in a new day, so yesterday's done items move to the archive.
+- the weekly usage moves, when the file has `usage`: bring today's `end` and `now` up to date, and give the day before its final `end`.
 
 Refresh the percents whenever you update. Commits alone don't need an update.
 
