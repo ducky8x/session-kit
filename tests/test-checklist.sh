@@ -190,6 +190,62 @@ before=$(cat "$D/.list.json")
 SK_LIST_NOW=2026-12-01T09:00:00-08:00 render
 if [ "$(cat "$D/.list.json")" = "$before" ]; then pass ".list.json is byte-for-byte the same"; else fail ".list.json is byte-for-byte the same"; fi
 
+echo "== render: the weekly usage calendar"
+new_dir usage
+cat > "$D/.list.json" <<'JSON'
+{
+  "version": 1,
+  "project": "Trailmap",
+  "updated": "2026-12-02T21:00:00-08:00",
+  "items": [],
+  "usage": {
+    "title": "Weekly usage",
+    "resets": "2026-12-05T22:00:00-08:00",
+    "now": { "date": "2026-12-02", "weekly": 68 },
+    "days": [
+      { "date": "2026-11-29", "start": 0, "end": 26 },
+      { "date": "2026-11-28", "start": 0, "end": 0, "note": "week starts 10 PM" },
+      { "date": "2026-11-30", "start": 26, "end": 40 },
+      { "date": "2026-12-01", "start": 40, "end": 56 },
+      { "date": "2026-12-02", "start": 56, "end": 68, "cap": 60, "note": "cap 60, then Thursday's share" },
+      { "date": "2026-12-03", "cap": 80, "planned": true },
+      { "date": "2026-12-04", "cap": 89, "planned": true },
+      { "date": "2026-12-05", "cap": 98, "planned": true, "note": "resets 10 PM" }
+    ]
+  }
+}
+JSON
+cat > "$TMP_ROOT/expected-usage.md" <<'MD'
+## Weekly usage
+
+| Sun | Mon | Tue | Wed | Thu | Fri | Sat |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+|  |  |  |  |  |  | Nov 28 · +0 → 0% |
+| 29 · +26 → 26% | 30 · +14 → 40% | Dec 1 · +16 → 56% | **2 · today · +12 → 68% · over cap 60%** | _3 · budget +12, stop at 80%_ | _4 · budget +9, stop at 89%_ | _5 · budget +9, stop at 98%_ |
+
+- Sat Nov 28: week starts 10 PM
+- Wed Dec 2: cap 60, then Thursday's share
+- Sat Dec 5: resets 10 PM
+
+Now **68%** · resets Sat 10 PM
+MD
+render
+expect_status "a list with usage exits 0" 0
+sed -n '/^## Weekly usage$/,$p' "$D/.list.md" > "$TMP_ROOT/usage-part.md"
+if d=$(diff "$TMP_ROOT/expected-usage.md" "$TMP_ROOT/usage-part.md" 2>&1); then pass "usage renders as a Sun-Sat calendar with past, today and planned days, notes and the reset"; else fail "usage renders as a Sun-Sat calendar with past, today and planned days, notes and the reset" "$d"; fi
+if [ "$(tail -n 1 "$D/.list.md")" = "Now **68%** · resets Sat 10 PM" ]; then pass "the usage block is the last thing in .list.md"; else fail "the usage block is the last thing in .list.md"; fi
+
+new_dir no-usage
+echo '{"version":1,"project":"Plain","items":[]}' > "$D/.list.json"
+render
+if grep -q 'Weekly usage' "$D/.list.md"; then fail "no usage key, no usage block"; else pass "no usage key, no usage block"; fi
+
+new_dir bad-usage
+echo '{"version":1,"items":[],"usage":{"days":{}}}' > "$D/.list.json"
+render
+expect_status "usage days that aren't a list exit 1" 1
+expect_stderr "the usage days are named" '"usage.days" isn'"'"'t a list'
+
 echo "== render: bad input leaves .list.md alone"
 new_dir bad
 printf 'old\n' > "$D/.list.md"
