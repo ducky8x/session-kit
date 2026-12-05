@@ -1,0 +1,8 @@
+{
+  "name": "checklist-pane",
+  "version": "0.2.0",
+  "description": "Shows the project's .list.json task checklist as a live pane, with a /checklist command and a tool that updates it",
+  "author": { "name": "ducky8x" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
