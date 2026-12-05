@@ -41,3 +41,24 @@ jobs:
         run: bun test
       - name: Type-check
         run: bunx tsc --noEmit
+
+  pane:
+    name: checklist pane (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      DISABLE_AUTOUPDATER: "1"
+    steps:
+      - uses: actions/checkout@v7
+      # The pane's tests run on the engine itself, so they need Claude Code.
+      # Pinned to the version the pane was tested with; tests/test-pane.sh
+      # skips anything older than 2.1.334.
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.335
+      - name: Show the Claude Code version
+        run: claude --version
+      - name: Run the pane tests
+        run: bash tests/test-pane.sh
