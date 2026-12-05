@@ -24,6 +24,8 @@ From a local clone, add the clone's folder as the marketplace. Run this from the
 
 A marketplace added from a local folder reads the plugin's files in place, so edits in the clone apply at the next session start or after `/reload-plugins`.
 
+The same marketplace has a second plugin, checklist-pane, which shows the task list in a pane beside the chat. It installs on its own; see [Checklist pane](#checklist-pane).
+
 The setup questions come from a SessionStart hook, so after you install they first appear in your next new session or after `/clear`.
 
 To try the plugin for one session without installing it, start Claude Code with `--plugin-dir`:
@@ -59,7 +61,7 @@ After a summary of the chat (compaction), a resume or a fork, the hook restates 
 | `/session-kit:create-context` | Writes a `.agentcontext` brief for the current project and keeps it out of git. |
 | `/session-kit:update-context` | Updates `.agentcontext` with what the session finished and what's left, and prunes stale lines. |
 | `/session-kit:handover` | Writes a long handover task log: a done / in progress / not started checklist, then a detailed section per open task, so a new agent or session can carry on without this one's memory. |
-| `/session-kit:checklist` | Keeps the project's task queue and status checklist in `.list.json`, rendered to `.list.md` for reading. Queued items start on their own, in order and within the agent cap; items waiting on you never do. Ask "checklist me" for status, or "add X to the list". See [Task list](#task-list). |
+| `/session-kit:checklist` | Keeps the project's task queue and status checklist in `.list.json`, rendered to `.list.md` for reading. Queued items start on their own, in order and within the agent cap; items waiting on you never do. Ask "checklist me" for status, or "add X to the list". See [Task list](#task-list); the [checklist pane](#checklist-pane) shows the list beside the chat. |
 | `/session-kit:brainstorm` | Plans a task with you before building it. Claude researches the project, asks rounds of questions, writes a spec to `.task/<name>.md`, and starts building only when you say go. |
 | `/session-kit:discord` | Connects your sessions to Discord (macOS only). `on` sets it up or turns it back on, `off` turns it off, `status` says what's wrong if it isn't working, and `update` reinstalls the helper. See [Discord](#discord). |
 
@@ -85,7 +87,7 @@ Each spec has a status (drafting, awaiting go-ahead, approved, in progress, done
 
 Ask Claude to set up a task list ("set up a task list", "make a progress file"), and it keeps the session's queue and status checklist in two files at the top of the project:
 
-- `.list.json` holds the list: every item with its status, number, title, details and progress, plus a short summary (main's commit, the last full test run, what's running, the agent cap, the next wake-up). Claude updates it after every change. A desktop-app pane can read the same file.
+- `.list.json` holds the list: every item with its status, number, title, details and progress, plus a short summary (main's commit, the last full test run, what's running, the agent cap, the next wake-up). Claude updates it after every change. The [checklist pane](#checklist-pane) shows the same file beside the chat.
 - `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. Done items stay in the table for the day they finish. After that they move to an Archive section below it, listed by day, so they stay on the checklist without crowding it. The skill's renderer, `skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
 
 Both files are kept out of git through the clone's private exclude file, the same way task specs are.
@@ -98,6 +100,22 @@ Every open item is either queued or waiting on you. Claude starts queued items o
 - With [Discord](#discord) on, each item checked off posts one line and the full checklist, silently, like every other post.
 
 When a session starts in a folder with a `.list.json`, the session-start hook tells Claude, so the queue carries over to new sessions, resumes and summaries of the chat. `/session-kit:handover` builds its checklist from the same list.
+
+## Checklist pane
+
+checklist-pane is a second plugin in the session-kit marketplace. It shows the task list's `.list.json` in a pane beside the chat and redraws within a few seconds of any change to the file. Install it on its own, in a Claude Code session:
+
+```text
+/plugin install checklist-pane@session-kit
+```
+
+From your shell, `claude plugin install checklist-pane@session-kit` does the same. In the desktop app, where `/plugin` doesn't run, click + next to the prompt box, then Plugins, add the `ducky8x/session-kit` marketplace if it isn't there yet, and add checklist-pane.
+
+- **The pane**: one table, split into in progress, queued, waiting on you and done, with each item's description, where it runs or what it waits for, and a progress bar. Done is folded until you open it. When the file has a `usage` block, a calendar of the usage week sits under the table.
+- **`/checklist-pane`** opens the pane. session-kit's checklist skill keeps `/checklist`, so with both plugins installed the pane's command is `/checklist-pane`. Without session-kit, the pane takes `/checklist`.
+- **A `checklist_update` tool** that Claude uses to change the list instead of editing the JSON by hand. It writes the same file the checklist skill reads: it keeps the `archive`, and it records `doneAt` when it marks an item done. Claude still regenerates `.list.md` after it.
+
+The pane is made for the desktop app. There it opens by itself when a session starts in a project that has a `.list.json`. In a terminal, `/checklist-pane` opens it when the window is wide enough and prints the list as text otherwise. The pane doesn't show the archive: done items from earlier days are listed only in `.list.md`. It needs Claude Code 2.1.334 or later. The file format and the tool's operations are in [plugins/checklist-pane/README.md](plugins/checklist-pane/README.md).
 
 ## Cloud agents
 
@@ -202,15 +220,19 @@ Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`
 - git, for [keeping workflow files out of git](#keeping-workflow-files-out-of-git). Without it, that check does nothing.
 - Node, for the [task list](#task-list)'s rendered `.list.md`. Without it, Claude keeps `.list.json` current and skips the rendered file.
 - Keep-awake in autonomous mode uses `caffeinate`, so it only works on macOS. On other systems autonomous mode runs without it and says so.
+- Claude Code 2.1.334 or later for the [checklist pane](#checklist-pane).
 
 ## Running the tests
 
 ```bash
 bash tests/test-hooks.sh
 bash tests/test-checklist.sh
+bash tests/test-pane.sh
 ```
 
 The first file tests the hooks, the second the task list renderer; it needs Node and skips its tests without it. The tests run each hook with a temporary `HOME`, so they never touch your real `~/.claude`. Git in the tests reads only that `HOME`'s config and skips the system config, so your git settings and global ignore file aren't touched either. The tests use python3 to check the JSON that the subagent hook and the autonomous-mode guard print, and git to set up test repos.
+
+The third file runs the checklist pane's own tests with `claude plugin test` and validates the plugin. It needs Claude Code 2.1.334 or later and skips with a note when `claude` is missing or older; set `CLAUDE_BIN` to the path of a newer `claude` to use that one. It also runs with a temporary `HOME`.
 
 ## If you already have your own versions
 

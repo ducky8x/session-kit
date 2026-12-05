@@ -1,0 +1,13 @@
+{
+  "name": "checklist-pane",
+  "version": "0.3.0",
+  "description": "Shows the project's .list.json task checklist as a live pane beside the chat, with a command that opens it and a tool that updates it",
+  "author": {
+    "name": "ducky8x",
+    "url": "https://github.com/ducky8x"
+  },
+  "homepage": "https://github.com/ducky8x/session-kit/tree/main/plugins/checklist-pane",
+  "repository": "https://github.com/ducky8x/session-kit",
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

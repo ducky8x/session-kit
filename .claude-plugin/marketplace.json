@@ -11,6 +11,12 @@
       "source": "./",
       "description": "Sets up each Claude Code session: single-agent or multi-agent, autonomous mode, standing rules for every session and subagent, per-project context files, task specs you approve before building, and an optional Discord channel per session on macOS.",
       "category": "productivity"
+    },
+    {
+      "name": "checklist-pane",
+      "source": "./plugins/checklist-pane",
+      "description": "Shows the project's .list.json task checklist in a pane beside the chat, with a weekly usage calendar and a tool that updates the list. Made for the desktop app; pairs with session-kit's checklist skill.",
+      "category": "productivity"
     }
   ]
 }

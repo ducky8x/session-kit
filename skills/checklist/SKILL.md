@@ -7,7 +7,7 @@ description: Keep the project's task queue and status checklist in .list.json at
 
 This skill keeps the session's task queue and its status checklist together, in two files at the top of the project: what's done, what's running and how far along it is, what starts next, and what waits on the user.
 
-- `.list.json` is the source of truth. You update it after every change, start queued work from it, and answer status questions from it. A desktop-app pane can read it too.
+- `.list.json` is the source of truth. You update it after every change, start queued work from it, and answer status questions from it. The checklist-pane plugin, from the same marketplace as session-kit, shows it live in a pane beside the chat.
 - `.list.md` is the same list rendered for people to read, generated from the JSON by this skill's renderer.
 
 ## The files
@@ -70,6 +70,7 @@ This skill keeps the session's task queue and its status checklist together, in 
   - `status`: `in_progress`, `queued`, `waiting` or `done`.
   - `id`: the item's number, as a string. Each item gets the next unused number when it's added and keeps it, so "start 5" always means the same task. Numbers aren't reused, and a task split in two gets a letter (`7b`). Small side work with no number of its own, such as housekeeping, may leave it empty.
   - `title`: the task in short, plain words, 32 characters at most. If the plan has an internal code for a task, use its plain name instead. No emoji.
+  - `description` (optional): a sentence or two on what the task is and why. The pane shows it as its widest column; `.list.md` leaves it out.
   - `detail`: one short phrase, 40 characters at most, so the row fits on one line. For an item in progress, who works on it (an agent, a cloud agent, or `me` in a single-agent session) and the branch. For a queued item, when it starts: `next`, `after 3`, `when a slot frees`, or a time during a usage stop (`starts 12:01 AM Tue`). For a waiting item, what the user has to give, starting with `needs` (see "Queued or gated"). For a done item, the merge commit or the release.
   - The renderer cuts a longer title or detail and ends it with `…`, so a cut never hides what the user needs: put that first.
   - `progress`: a whole percent for an item in progress (see "The checklist reply"), `100` when done, and `null` otherwise.
@@ -94,7 +95,7 @@ This skill keeps the session's task queue and its status checklist together, in 
   - `now`: today's local day and the weekly percent used so far.
   - `days`: one entry per day of the usage week. `start` and `end` are the weekly percent when the day began and when it ended (now, for today), so the day used `end - start` points. `cap` is the weekly percent to stop at that day. A future day has only `cap` and `planned: true`; its budget is its cap minus where the day before stops (that day's cap, or its end once it has one). `note` is a few words, such as `resets 10 PM`.
 
-When the session has a `checklist_update` tool (a desktop-app pane provides it), you may use it instead of editing `.list.json` by hand. It writes the same file, and its `usage` operation sets the `usage` block: `day` with `start`, `end`, `cap`, `note` or `planned`, plus `now` and `resets`. Regenerate `.list.md` after it as after any other write.
+When the session has a `checklist_update` tool (the checklist-pane plugin provides it, as `mcp__checklist-pane__checklist_update`), you may use it instead of editing `.list.json` by hand. It writes the same file and keeps the keys it doesn't change, `archive` included. Marking an item done through it sets `progress` to 100 and `doneAt` to the time of the write. Its `usage` operation sets the `usage` block: `day` with `start`, `end`, `cap`, `note` or `planned`, plus `now` and `resets`. Regenerate `.list.md` after it as after any other write.
 
 ## The view: `.list.md`
 
