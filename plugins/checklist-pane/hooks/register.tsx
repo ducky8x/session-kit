@@ -37,7 +37,7 @@ const TOOL_DESCRIPTION = [
   '- summary: set a header value by `label`; an empty or null `value` removes it.',
   '- usage: set the weekly usage block shown as a calendar under the table. `day` (YYYY-MM-DD) creates or updates that day with `start` and `end` (the weekly percent when the day began and when it ended, or now), `cap` (the weekly percent to stop at that day), `note` and `planned` (true for a future day that has only a cap). A number set to null clears it; giving start or end drops `planned`. `now` ({ weekly, date }) sets the current weekly percent and today\'s date, `resets` the ISO time the weekly limit resets, `title` the block\'s heading.',
   'The pane shows `description` as the main column: a sentence or two on what the task is and why, in plain words. Keep `detail` short: where it runs or what it waits for.',
-  'Statuses: in_progress, queued (starts on its own, in order), waiting (on the owner), done. Marking an item done sets progress to 100 unless you give one.',
+  'Statuses: in_progress, queued (starts on its own, in order), waiting (on the owner), done. Marking an item done sets progress to 100 unless you give one, and records `doneAt`, the time it finished.',
   'Every change bumps `updated`. With an empty operations list it returns the current list.',
 ].join('\n')
 

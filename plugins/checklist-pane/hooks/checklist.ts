@@ -341,7 +341,9 @@ const progressOf = (value: unknown): number | null => {
 
 /**
  * Applies the operations to a copy of the raw file object, keeping every key
- * the operations don't touch, and returns it with one line per change.
+ * the operations don't touch, and returns it with one line per change. An item
+ * that becomes done gets `doneAt`, the time of this write, and loses it when
+ * it's reopened: session-kit's checklist renderer files done items by that day.
  */
 export const applyOperations = (
   source: Json,
@@ -386,6 +388,12 @@ export const applyOperations = (
           item.id = operation.id
         }
 
+        if (item.status === 'done' && !wasDone) {
+          item.doneAt = updated
+        } else if (item.status !== 'done') {
+          delete item.doneAt
+        }
+
         if (item.status !== oldStatus) {
           // A status change moves the item into its group's block.
           items.splice(index, 1)
@@ -413,6 +421,10 @@ export const applyOperations = (
           detail: operation.detail ?? '',
           progress,
         }
+        if (status === 'done') {
+          item.doneAt = updated
+        }
+
         items.splice(placeFor(items, status), 0, item)
         changes.push(`Added "${title}" (${status}).`)
         break

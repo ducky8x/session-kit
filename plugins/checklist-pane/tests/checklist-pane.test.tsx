@@ -783,6 +783,34 @@ describe('rules', () => {
     expect((raw.items as unknown[])[0]).toEqual({ status: 'queued', id: '7', title: 'Old', detail: '', progress: 10, note: 'kept' })
   })
 
+  // session-kit's checklist renderer archives done items by their doneAt day.
+  test('marking an item done records doneAt, the time of the write', () => {
+    const { raw } = applyOperations(FIXTURE, [{ op: 'set', match: '2', status: 'done' }], 'T')
+    const item = (raw.items as { id: string; doneAt?: string }[]).find(entry => entry.id === '2')
+    expect(item?.doneAt).toBe('T')
+  })
+
+  test('an item added as done records doneAt', () => {
+    const { raw } = applyOperations(FIXTURE, [{ op: 'add', title: 'Hotfix', status: 'done' }], 'T')
+    const item = (raw.items as { title: string; doneAt?: string }[]).find(entry => entry.title === 'Hotfix')
+    expect(item?.doneAt).toBe('T')
+  })
+
+  test('a done item keeps its doneAt through later edits, and loses it when reopened', () => {
+    const source = { ...FIXTURE, items: [{ status: 'done', id: '1', title: 'Old', detail: '', progress: 100, doneAt: 'D' }] }
+    const kept = applyOperations(source, [{ op: 'set', match: '1', detail: 'v1.0', status: 'done' }], 'T')
+    expect((kept.raw.items as { doneAt?: string }[])[0]?.doneAt).toBe('D')
+
+    const reopened = applyOperations(source, [{ op: 'set', match: '1', status: 'in_progress' }], 'T')
+    expect((reopened.raw.items as Record<string, unknown>[])[0]).not.toHaveProperty('doneAt')
+  })
+
+  test('edits keep the archive the checklist renderer writes', () => {
+    const archive = [{ date: '2026-11-29', items: [{ status: 'done', id: '9', title: 'Earlier', detail: '', progress: 100, doneAt: 'D' }] }]
+    const { raw } = applyOperations({ ...FIXTURE, archive }, [{ op: 'set', match: '2', status: 'done' }], 'T')
+    expect(raw.archive).toEqual(archive)
+  })
+
   test('status symbols are four different text glyphs, none an emoji', () => {
     const symbols = Object.values(STATUS_SYMBOL)
     expect(symbols).toEqual(['◐', '○', '◆', '✓'])
