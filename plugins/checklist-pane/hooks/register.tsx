@@ -14,6 +14,7 @@ import {
   serialize,
   summaryText,
 } from './checklist'
+import { etaTexts } from './eta'
 import { drawPane } from './view'
 
 const PANE = 'checklist'
@@ -27,6 +28,7 @@ const loaded = atom({ plugin: 'checklist-pane', key: 'loaded' } as const, { kind
   shape: 'loaded-4',
 })
 const isDoneOpen = atom({ plugin: 'checklist-pane', key: 'isDoneOpen' } as const, false)
+const etas = atom({ plugin: 'checklist-pane', key: 'etas' } as const, '')
 
 const TOOL_DESCRIPTION = [
   `Updates the project's task checklist, ${FILE_NAME} in the session's working directory, which the Checklist pane shows live. Use it instead of editing the file by hand.`,
@@ -154,6 +156,17 @@ const refresh = async ($: $, isForced = false) => {
   await store($, source === undefined ? { kind: 'missing' } : parseChecklist(source))
 }
 
+// The time left in an ETA changes while the file doesn't. The pane reads this
+// value while it draws, so writing it only when a shown text changes redraws
+// once a minute at most for each item due within the hour, and rarely for others.
+const refreshEtas = async ($: $) => {
+  const current = await read($, loaded)
+  const next = current.kind === 'ok' ? etaTexts(current.list.items, new Date(await $.clock.now())) : ''
+  if ((await read($, etas)) !== next) {
+    await update($, etas, () => next)
+  }
+}
+
 // Another plugin may already own /checklist (session-kit's skill does). The
 // engine refuses the name then, so fall back to /checklist-pane, and if that
 // is refused too, go on without a command: the pane and the tool still load.
@@ -195,8 +208,12 @@ export const register: Register = on => {
       isDeferred: false,
     })
     await refresh($, true).catch(() => undefined)
+    await refreshEtas($).catch(() => undefined)
     $.clock.every(POLL_MS, () => {
-      void refresh($).catch(() => undefined)
+      void refresh($)
+        .catch(() => undefined)
+        .then(() => refreshEtas($))
+        .catch(() => undefined)
     })
 
     // Open the pane unasked only in a project that has a checklist, and only
@@ -281,6 +298,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const placement = e.props.placement === 'widget' || e.props.placement === 'inline' ? e.props.placement : 'dock'
+    await read($, etas)
 
     return drawPane(
       {

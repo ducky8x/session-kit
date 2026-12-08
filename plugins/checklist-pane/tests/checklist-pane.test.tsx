@@ -982,4 +982,126 @@ describe('eta', () => {
     expect(state.toolDescription).toMatch(/set:.*\beta\b/)
     expect(state.toolDescription).toMatch(/add:.*`eta`/)
   })
+
+  const WITH_ETA = {
+    ...FIXTURE,
+    items: FIXTURE.items.map(item => {
+      const etas: Record<string, string> = {
+        'Checklist pane': at(11, 30, 18, 0),
+        'Fix the squad bug': at(11, 30, 16, 10),
+        'Parties for 2v2': at(12, 2, 14),
+        'Balance pass': '2 h after your OK',
+        'Ship the login page': at(12, 19, 9),
+      }
+
+      return item.title in etas ? { ...item, eta: etas[item.title] } : item
+    }),
+  }
+
+  test('a wide pane has an ETA column after Progress', async ($, on) => {
+    world(on, { [FILE]: JSON.stringify(WITH_ETA) })
+    await start($)
+
+    for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
+      for (const columns of [110, WIDE]) {
+        const ui = await mount($, surface, columns)
+        await openDone(ui)
+        expect(await rowText(ui, 'table-head')).toMatch(/Where.*Progress\s*ETA$/)
+        expect(await rowText(ui, 'row-in_progress-0')).toMatch(/on feat\/pane.*40%\s*6:00 PM\s*in 40 min$/)
+        expect(await rowText(ui, 'row-queued-0')).toMatch(/late\s*was 4:10 PM$/)
+        expect(await rowText(ui, 'row-queued-1')).toMatch(/Wed 2 PM\s*in 2 days$/)
+        expect(await rowText(ui, 'row-waiting-0')).toMatch(/your go\s*2 h after your OK$/)
+        expect(await rowText(ui, 'row-done-0')).toMatch(/100%\s*$/)
+        await ui.unmount()
+      }
+    }
+  })
+
+  test('medium and narrow panes put the ETA under the progress bar', async ($, on) => {
+    world(on, { [FILE]: JSON.stringify(WITH_ETA) })
+    await start($)
+
+    for (const columns of [80, 109, 79, NARROW]) {
+      const ui = await mount($, 'desktop', columns)
+      await openDone(ui)
+      expect(await rowText(ui, 'table-head')).toMatch(/Progress\/ETA$/)
+      const cell = await ui.find({ key: 'progress-eta-row-in_progress-0' })
+      expect(cell?.text).toMatch(/40%\s*6:00 PM\s*in 40 min$/)
+      expect(cell?.props.width).toBe(12)
+      expect(await rowText(ui, 'row-queued-0')).toMatch(/late\s*was 4:10 PM$/)
+      expect(await rowText(ui, 'row-waiting-0')).toMatch(/2 h after your OK$/)
+      expect(await rowText(ui, 'row-done-0')).toMatch(/100%\s*$/)
+      await ui.unmount()
+    }
+  })
+
+  test('late is in the warning color, other times are not', async ($, on) => {
+    world(on, { [FILE]: JSON.stringify(WITH_ETA) })
+    await start($)
+
+    for (const columns of [WIDE, 92, NARROW]) {
+      const ui = await mount($, 'desktop', columns)
+      const found = await ui.findAll({ type: 'Text' })
+      expect(found.find(one => one.text === 'late')?.props.color).toBe('warning')
+      expect(found.find(one => one.text === '6:00 PM')?.props.color).toBeUndefined()
+      await ui.unmount()
+    }
+  })
+
+  test('without an open item’s ETA there is no ETA column', async ($, on) => {
+    const doneOnly = { ...FIXTURE, items: FIXTURE.items.map(item => (item.status === 'done' ? { ...item, eta: at(12, 1, 9) } : item)) }
+    const { state, clock } = world(on, { [FILE]: JSON.stringify(FIXTURE) })
+    await start($)
+
+    for (const list of [FIXTURE, doneOnly]) {
+      state.files.set(FILE, JSON.stringify(list))
+      state.mtime += 1
+      await clock.advance(3000)
+      for (const columns of [WIDE, 92, NARROW]) {
+        const ui = await mount($, 'desktop', columns)
+        expect(await rowText(ui, 'table-head')).toMatch(/Progress$/)
+        expect((await texts(ui)).join(' ')).not.toMatch(/ETA/)
+        await ui.unmount()
+      }
+    }
+  })
+
+  test('the widget shows the current task’s ETA', async ($, on) => {
+    const { clock } = world(on, { [FILE]: JSON.stringify(WITH_ETA) })
+    await start($)
+    const widget = { ...PANE, props: { ...PANE.props, placement: 'widget' as const }, surface: 'desktop' as const }
+    const ui = await $.ui.mount(widget)
+    expect(await rowText(ui, 'glance-eta')).toBe('ETA 6:00 PM (in 40 min)')
+
+    await clock.advance(41 * 60_000)
+    expect(await rowText(ui, 'glance-eta')).toBe('ETA late (was 6:00 PM)')
+    const late = (await ui.findAll({ type: 'Text' })).find(one => one.text.startsWith('ETA late'))
+    expect(late?.props.color).toBe('warning')
+    await ui.unmount()
+  })
+
+  test('an open pane keeps the time left current, and writes nothing until a shown text changes', async ($, on) => {
+    const { clock } = world(on, { [FILE]: JSON.stringify(WITH_ETA) })
+    const writes: string[] = []
+    on('state.set', (_, e, next) => {
+      writes.push(String(e.key))
+
+      return next(e)
+    })
+    await start($)
+    const ui = await mount($, 'desktop', WIDE)
+    expect(await rowText(ui, 'row-in_progress-0')).toMatch(/in 40 min$/)
+
+    writes.length = 0
+    await clock.advance(25_000)
+    expect(writes).toEqual([])
+
+    await clock.advance(10_000)
+    expect(await rowText(ui, 'row-in_progress-0')).toMatch(/in 39 min$/)
+    expect(writes).toEqual(['etas'])
+
+    await clock.advance(40 * 60_000)
+    expect(await rowText(ui, 'row-in_progress-0')).toMatch(/late\s*was 6:00 PM$/)
+    await ui.unmount()
+  })
 })

@@ -5,6 +5,7 @@ import type { Color, ElementTable, RenderElement, RenderSurface } from 'claude-c
 
 import type { Checklist, Group, Item, Loaded, Status, Usage } from './checklist'
 import { FILE_NAME, SHORT_LABEL, STATUS_LABEL, STATUS_SYMBOL, formatUpdated, groupItems } from './checklist'
+import { etaLine, hasEta, showEta } from './eta'
 import type { CalendarDay } from './usage'
 import { WEEKDAYS, calendarWeeks, dayLabel, localDate, percent, plannedText, points, usageDays, usageFooter } from './usage'
 
@@ -30,10 +31,13 @@ export type PaneView = {
 // in character cells, the unit `columns` counts in.
 //
 // Three layouts by width:
-// - wide: Status, #, Task, Description, Where, Progress
-// - medium: the Where text moves to a muted line under the description
+// - wide: Status, #, Task, Description, Where, Progress, ETA
+// - medium: the Where text moves to a muted line under the description, and the
+//   ETA goes under the progress bar
 // - narrow: Status shows its symbol alone, and the task's title, description
-//   and Where stack in one cell
+//   and Where stack in one cell; the ETA is under the bar here too
+//
+// When no open item has an ETA, there's no ETA column.
 export type Layout = 'wide' | 'medium' | 'narrow'
 
 export const WIDE_FROM = 110
@@ -45,11 +49,16 @@ export const layoutFor = (columns: number): Layout =>
 const STATUS_WIDTH = Math.max(...Object.values(SHORT_LABEL).map(label => label.length)) + 3
 const TASK_WIDTH: Record<Layout, number> = { wide: 24, medium: 20, narrow: 0 }
 const WHERE_WIDTH = 20
+// With an ETA column, Task and Where give up some width to the description.
+const TASK_WIDTH_WITH_ETA = 20
+const WHERE_WIDTH_WITH_ETA = 18
+// "Wed 12:30 PM".
+const ETA_WIDTH = 12
 const BAR_CELLS = 6
 // The bar, a space and "100%".
 const PROGRESS_WIDTH = BAR_CELLS + 6
 
-type Columns = { layout: Layout; idWidth: number }
+type Columns = { layout: Layout; idWidth: number; hasEta: boolean; taskWidth: number; whereWidth: number }
 
 const Cell = (view: PaneView, width: number, children: RenderElement | false | undefined): RenderElement => {
   const { Box } = view.el
@@ -91,30 +100,26 @@ const StatusCell = (view: PaneView, status: Status, layout: Layout): RenderEleme
   )
 }
 
-const ProgressCell = (view: PaneView, item: Item): RenderElement => {
+const ProgressText = (view: PaneView, item: Item): RenderElement | false => {
   const { Text } = view.el
 
   if (item.status === 'done') {
-    return Cell(
-      view,
-      PROGRESS_WIDTH,
+    return (
       <Text dimColor size="footnote" tabular>
         100%
-      </Text>,
+      </Text>
     )
   }
 
   if (item.status !== 'in_progress') {
-    return Cell(view, PROGRESS_WIDTH, false)
+    return false
   }
 
   const percent = item.progress ?? 0
   // Some fill once work has started, and a gap until it is finished.
   const filled = Math.min(BAR_CELLS - (percent < 100 ? 1 : 0), Math.max(percent > 0 ? 1 : 0, Math.round((percent / 100) * BAR_CELLS)))
 
-  return Cell(
-    view,
-    PROGRESS_WIDTH,
+  return (
     <Text>
       <Text mono color={HUE.in_progress}>
         {'━'.repeat(filled)}
@@ -125,13 +130,39 @@ const ProgressCell = (view: PaneView, item: Item): RenderElement => {
       <Text dimColor size="footnote" tabular>
         {`${percent}%`}
       </Text>
-    </Text>,
+    </Text>
+  )
+}
+
+// The time with what's left of it in muted text below, `late` with when it was
+// due, or the text as it is.
+const EtaText = (view: PaneView, item: Item): RenderElement | false => {
+  const { Box, Text } = view.el
+  const shown = item.status === 'done' ? { kind: 'none' as const } : showEta(item.eta, view.now)
+
+  if (shown.kind === 'none') {
+    return false
+  }
+
+  if (shown.kind === 'text') {
+    return <Text size="footnote">{shown.text}</Text>
+  }
+
+  return (
+    <Box flexDirection="column">
+      <Text size="footnote" tabular color={shown.isLate ? 'warning' : undefined} weight={shown.isLate ? 'semibold' : undefined}>
+        {shown.text}
+      </Text>
+      <Text dimColor size="caption" tabular>
+        {shown.note}
+      </Text>
+    </Box>
   )
 }
 
 const Row = (view: PaneView, item: Item, key: string, columns: Columns): RenderElement => {
   const { Box, Text } = view.el
-  const { layout, idWidth } = columns
+  const { layout, idWidth, taskWidth, whereWidth } = columns
   const isDone = item.status === 'done'
   const description = item.description.trim()
 
@@ -158,21 +189,25 @@ const Row = (view: PaneView, item: Item, key: string, columns: Columns): RenderE
             {item.id}
           </Text>,
         )}
-      {layout !== 'narrow' && Cell(view, TASK_WIDTH[layout], title)}
+      {layout !== 'narrow' && Cell(view, taskWidth, title)}
       <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} rowGap="xs">
         {layout === 'narrow' && title}
         {about}
         {layout !== 'wide' && where}
       </Box>
-      {layout === 'wide' && Cell(view, WHERE_WIDTH, where)}
-      {ProgressCell(view, item)}
+      {layout === 'wide' && Cell(view, whereWidth, where)}
+      <Box key={`progress-eta-${key}`} width={PROGRESS_WIDTH} flexShrink={0} flexDirection="column">
+        {ProgressText(view, item)}
+        {layout !== 'wide' && EtaText(view, item)}
+      </Box>
+      {layout === 'wide' && columns.hasEta && Cell(view, ETA_WIDTH, EtaText(view, item))}
     </Box>
   )
 }
 
 const HeadRow = (view: PaneView, columns: Columns): RenderElement => {
   const { Box, Text } = view.el
-  const { layout, idWidth } = columns
+  const { layout, idWidth, taskWidth, whereWidth } = columns
   const label = (words: string) => (
     <Text dimColor size="caption" weight="medium">
       {words}
@@ -183,12 +218,13 @@ const HeadRow = (view: PaneView, columns: Columns): RenderElement => {
     <Box key="table-head" flexDirection="row" columnGap="md">
       {Cell(view, layout === 'narrow' ? 2 : STATUS_WIDTH, layout !== 'narrow' && label('Status'))}
       {idWidth > 0 && Cell(view, idWidth, label('#'))}
-      {layout !== 'narrow' && Cell(view, TASK_WIDTH[layout], label('Task'))}
+      {layout !== 'narrow' && Cell(view, taskWidth, label('Task'))}
       <Box flexGrow={1} flexShrink={1} minWidth={0}>
         {label(layout === 'narrow' ? 'Task' : 'Description')}
       </Box>
-      {layout === 'wide' && Cell(view, WHERE_WIDTH, label('Where / waits for'))}
-      {Cell(view, PROGRESS_WIDTH, label('Progress'))}
+      {layout === 'wide' && Cell(view, whereWidth, label('Where / waits for'))}
+      {Cell(view, PROGRESS_WIDTH, label(columns.hasEta && layout !== 'wide' ? 'Progress/ETA' : 'Progress'))}
+      {layout === 'wide' && columns.hasEta && Cell(view, ETA_WIDTH, label('ETA'))}
     </Box>
   )
 }
@@ -243,7 +279,15 @@ const Table = (view: PaneView, list: Checklist, groups: Group[]): RenderElement 
   const { Box } = view.el
   const layout = layoutFor(view.columns)
   const longestId = Math.max(0, ...list.items.map(item => item.id.length))
-  const columns: Columns = { layout, idWidth: longestId === 0 ? 0 : Math.max(2, longestId + 1) }
+  const isWithEta = hasEta(list.items)
+  const isSqueezed = isWithEta && layout === 'wide'
+  const columns: Columns = {
+    layout,
+    idWidth: longestId === 0 ? 0 : Math.max(2, longestId + 1),
+    hasEta: isWithEta,
+    taskWidth: isSqueezed ? TASK_WIDTH_WITH_ETA : TASK_WIDTH[layout],
+    whereWidth: isSqueezed ? WHERE_WIDTH_WITH_ETA : WHERE_WIDTH,
+  }
 
   return (
     <Box flexDirection="column">
@@ -491,6 +535,8 @@ const Glance = (view: PaneView, list: Checklist): RenderElement => {
   const groups = groupItems(list).filter(group => group.items.length > 0)
   const counts = groups.map(group => `${group.items.length} ${STATUS_LABEL[group.status].toLowerCase()}`).join(', ')
   const current = list.items.find(item => item.status === 'in_progress')
+  const eta = showEta(current?.eta ?? '', view.now)
+  const isLate = eta.kind === 'time' && eta.isLate
 
   return (
     <Box flexDirection="column" rowGap="xs">
@@ -506,6 +552,13 @@ const Glance = (view: PaneView, list: Checklist): RenderElement => {
           valueText={`${current.progress ?? 0}%`}
           color={HUE.in_progress}
         />
+      )}
+      {eta.kind !== 'none' && (
+        <Box key="glance-eta" flexDirection="row">
+          <Text size="caption" tabular dimColor={!isLate} color={isLate ? 'warning' : undefined}>
+            {`ETA ${etaLine(eta)}`}
+          </Text>
+        </Box>
       )}
     </Box>
   )

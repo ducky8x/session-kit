@@ -56,6 +56,8 @@ declare module 'claude-code' {
     'checklist-pane': {
       loaded: Shaped<Loaded>
       isDoneOpen: boolean
+      /** The open items' ETAs as last shown, so the pane redraws when one's text changes. */
+      etas: string
     }
   }
 }

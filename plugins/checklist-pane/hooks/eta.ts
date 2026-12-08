@@ -2,6 +2,7 @@
 // time with an offset, or a short text for an item that can't have a clock
 // time yet, such as `2 h after your OK`. No engine calls here.
 
+import type { Item } from '../types'
 import { MONTHS, formatClock, isoLocal, shortClock } from './time'
 import { WEEKDAYS } from './usage'
 
@@ -158,3 +159,13 @@ export const showEta = (eta: string, now: Date): ShownEta => {
 /** The eta on one line: `10:45 AM (in 40 min)`, `late (was 9:10 AM)`, or its text. */
 export const etaLine = (shown: ShownEta): string =>
   shown.kind === 'none' ? '' : shown.kind === 'text' ? shown.text : `${shown.text} (${shown.note})`
+
+/** Whether any row shows an ETA; done items show none. */
+export const hasEta = (items: readonly Item[]): boolean => items.some(item => item.status !== 'done' && item.eta !== '')
+
+/** Every ETA on show, as one string: it changes when one of them reads differently. */
+export const etaTexts = (items: readonly Item[], now: Date): string =>
+  items
+    .filter(item => item.status !== 'done')
+    .map(item => etaLine(showEta(item.eta, now)))
+    .join('\n')
