@@ -1,6 +1,6 @@
 ---
 name: start
-description: Set up how this session runs, single-agent or multi-agent, how many worker agents a multi-agent session runs at once, autonomous or not, cloud agents or not, and how far into the usage limits it may work, save the choice, then work that way. The session-kit SessionStart hook asks for it at the start of every new session. Also use mid-session when the user types /start or asks to switch ("go multi-agent", "switch to single-agent", "cap agents at 3", "turn autonomous on for the session", "turn cloud agents on"), or asks to create a rules file for session-kit.
+description: Set up how this session runs, single-agent or multi-agent, how many worker agents a multi-agent session runs at once, autonomous or not, cloud agents or not, and how far into the usage limits it may work, save the choice, then work that way. It also covers work handed over from the user's Claude Duet main chat (boss and workers). The session-kit SessionStart hook asks for it at the start of every new session. Also use mid-session when the user types /start or asks to switch ("go multi-agent", "switch to single-agent", "cap agents at 3", "turn autonomous on for the session", "turn cloud agents on"), or asks to create a rules file for session-kit, or to add the boss-and-workers setup to a project.
 ---
 
 # Start
@@ -48,7 +48,8 @@ Ask at the start of a new session, before acting on the user's first message. Sk
 
 - the first message already says how to run (for example "multi-agent, autonomous, cloud: ..." or "single-agent, no cloud: ..."). Use that, and ask only what it leaves open. "cloud" answers the Cloud question Yes, and "no cloud" answers it No. A cap such as "cap 3", "4 agents" or "no agent cap" answers the Agents question;
 - you are a subagent, or the session is non-interactive (print mode, `-p`). Don't ask anything and don't write `cloud` or `agentCap`; work single-agent unless the request says otherwise;
-- the hook restored a setup after a resume or a summary of the chat (`Session setup (restored): ...`), or the conversation already settled it.
+- the hook restored a setup after a resume or a summary of the chat (`Session setup (restored): ...`), or the conversation already settled it;
+- the first message is work handed over from the main chat: it's marked as sent by another Claude session, or says it comes from the main chat, Claude Duet or the boss (see "Work from the main chat"). Nobody is at the keyboard to answer. Use what the message says about the setup, and for the rest: **Multi-agent**, **Agents: 4**, **Cloud: No** and the default Usage. Turn autonomous mode on for that task only, by invoking `session-kit:autonomous-mode` with the task, unless the message says otherwise. Don't ask about Discord, and write nothing for it, so the next session at the keyboard asks.
 
 ## How to ask
 
@@ -140,7 +141,7 @@ Then tell the user to edit it, that it loads in full only while it stays under 8
 
 ## Single-agent
 
-Do the work yourself. Spawn subagents only when the user asks for them.
+Do the work yourself. Spawn subagents only when the user asks for them. Work handed over from the main chat counts as such an ask: do that task with subagents (see "Work from the main chat").
 
 A Cloud answer of Yes is saved and restated, but a single-agent session sends nothing to cloud agents.
 
@@ -190,6 +191,12 @@ How to manage:
 Reading files to plan or review is fine.
 
 When `cloud.on` is true in the state file, read `${CLAUDE_SKILL_DIR}/cloud.md` before the first dispatch. It says which tasks go to cloud agents, how to dispatch them, and how their work comes back. It also covers the pushes that cloud mode allows without asking: task branches and draft releases, never `main`.
+
+## Work from the main chat
+
+The user often asks for work in the Claude Duet main chat, and that Claude (the boss) hands it to Claude Code sessions (the workers), sending related work to a session that's already on it first. The session-start hook prints a short note about this in every session, on every start, `/clear`, summary, resume and fork, and names `main-chat.md` in this skill's folder. Read that file before acting on handed-over work. It says how to recognize a hand-over, what still waits for the user's own yes, that the work is done with subagents (even in a single-agent session), and how to report back.
+
+When the user asks to add the boss-and-workers setup to a project, so cloud sessions in it get it too, add the snippet at the end of `main-chat.md` to the project's `CLAUDE.md` as that file says.
 
 ## Usage limits
 

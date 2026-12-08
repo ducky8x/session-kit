@@ -34,7 +34,7 @@ claude --plugin-dir ./session-kit
 
 ## What happens when a session starts
 
-1. The SessionStart hook gives Claude the session id, the path of the session's state file and your rules file, and asks it to run `/session-kit:start` before anything else.
+1. The SessionStart hook gives Claude the session id, the path of the session's state file, a short note on [work from the main chat](#work-from-the-main-chat-boss-and-workers) and your rules file, and asks it to run `/session-kit:start` before anything else.
 2. The start skill asks four questions in one dialog. A second dialog follows for Agents in a multi-agent session and for Discord when it's offered:
    - **Workflow**: Single-agent (one agent does all the work) or Multi-agent (this agent plans, hands tasks to worker agents, reviews their results, and handles the repo and git).
    - **Autonomous**: No (Claude asks when a decision is yours) or Yes (Claude decides, notes each assumption, and keeps going).
@@ -98,6 +98,26 @@ Every open item is either queued or waiting on you. Claude starts queued items o
 - With [Discord](#discord) on, each item checked off posts one line and the full checklist, silently, like every other post.
 
 When a session starts in a folder with a `.list.json`, the session-start hook tells Claude, so the queue carries over to new sessions, resumes and summaries of the chat. `/session-kit:handover` builds its checklist from the same list.
+
+## Work from the main chat (boss and workers)
+
+You can ask for work in the Claude Duet main chat instead of typing into a Claude Code session. That Claude is the boss: it hands the work to a Claude Code session (a worker), and gives related work to a session that's already on it before starting a new one. Each worker does its task with its own subagents and reports back.
+
+Every session loads this. The session-start hook prints a short note about it on every start, `/clear`, summary of the chat, resume and fork, and points to the full rules in `skills/start/main-chat.md`. A worker that gets handed-over work:
+
+- treats it as your request relayed by a colleague. Steps that need your own yes, such as pushing to `main`, deleting things, releases, spending money or messaging other people, still wait for your own word, at the keyboard, in Discord or quoted from your own message;
+- does it with subagents, even in a single-agent session, unless it's a one-step job;
+- doesn't stop on `AskUserQuestion`, since nobody's at the keyboard. It decides, notes the decision, and puts what truly needs you in its report;
+- reports back when the task is done, blocked or needs you: to the session that sent it when it can message sessions, in Discord when that's on, and as its last message. The first line says what happened, then what changed, how it was checked, what's left and the decisions it made;
+- keeps its session title naming the project and task, so the boss can see what it's on.
+
+When a new session's first message is a hand-over, the start questions are skipped: it runs multi-agent with 4 agents, cloud agents off, the default usage stop, and autonomous mode on for that task, unless the message says otherwise. Discord isn't offered in that session.
+
+### Cloud sessions
+
+A plugin installed with `/plugin` on your computer, and your rules file in `~/.claude/session-kit/`, aren't in cloud sessions. Plugins synced to your Claude account do reach them, and their SessionStart hooks run there, so session-kit's note loads in a cloud session only when the plugin comes that way. When it does run in a cloud session without a rules file, the hook says the rules file isn't there instead of suggesting you create one.
+
+To make sure cloud sessions in a project get the boss-and-workers rules either way, ask Claude to "add the boss-and-workers setup to this repo". It adds a short block to the project's `CLAUDE.md`, which every session reads, cloud ones included.
 
 ## Cloud agents
 

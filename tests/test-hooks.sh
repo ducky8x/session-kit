@@ -408,6 +408,35 @@ expect_has "the read note gives the file path" "$(rules_file)"
 expect_lacks "a rules file over 8000 bytes isn't included" "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 expect_under "output with a large rules file stays small" 3000
 
+echo "== session-start: boss and workers"
+MAIN_CHAT="Boss and workers: the user's Claude Duet main chat may hand you work"
+new_home mainchat
+for src in startup clear compact resume fork; do
+  run_hook "$SESSION_START" "$(start_input s-mc "$src")"
+  expect_has "$src gives the boss-and-workers note" "$MAIN_CHAT"
+done
+expect_has "the note names the rules file without a plugin root" "the session-kit plugin folder/skills/start/main-chat.md"
+TEST_PLUGIN_ROOT="$TMP_ROOT/plugin-root"
+run_hook "$SESSION_START" "$(start_input s-mc startup)"
+TEST_PLUGIN_ROOT=""
+expect_has "the note's path uses CLAUDE_PLUGIN_ROOT" "Read $TMP_ROOT/plugin-root/skills/start/main-chat.md first."
+if [ -f "$ROOT/skills/start/main-chat.md" ]; then pass "skills/start/main-chat.md exists"; else fail "skills/start/main-chat.md exists"; fi
+run_hook "$SESSION_START" "$(start_input '../../etc/x' startup)"
+expect_lacks "a bad session id gives no note" "$MAIN_CHAT"
+
+echo "== session-start: cloud session without a rules file"
+new_home cloudrules
+OUT=$(printf '%s' "$(start_input s-cr startup)" | env -i HOME="$H" PATH="$PATH" CLAUDE_CODE_REMOTE=true "$SESSION_START" 2>/dev/null); STATUS=$?
+expect_status0 "a cloud session exits 0"
+expect_has "a cloud session says the rules file isn't here" "This is a cloud session"
+expect_lacks "a cloud session gives no first-run hint" "$HINT"
+expect_has "a cloud session still gives the note" "$MAIN_CHAT"
+mkdir -p "$(dirname "$(rules_file)")"
+printf '# Cloud rules\n' > "$(rules_file)"
+OUT=$(printf '%s' "$(start_input s-cr startup)" | env -i HOME="$H" PATH="$PATH" CLAUDE_CODE_REMOTE=true "$SESSION_START" 2>/dev/null); STATUS=$?
+expect_has "a cloud session with a rules file loads it" "# Cloud rules"
+expect_lacks "a cloud session with a rules file gives no cloud note" "This is a cloud session"
+
 echo "== session-start: pruning"
 new_home prune
 mkdir -p "$(state_dir)"
@@ -444,6 +473,7 @@ if json_valid; then pass "output without a rules file is valid JSON"; else fail 
 expect_has "output says it is a subagent" "subagent"
 expect_has "output says not to run the start skill" "session-kit:start"
 expect_has "output names the event" '"hookEventName":"SubagentStart"'
+expect_has "output says to report to the agent that started it" "report to the agent that started you"
 
 mkdir -p "$(dirname "$(rules_file)")"
 printf '# Rules "quoted"\n\nPath: C:\\Program Files\\dir\\\n\tTabbed line\nCarriage\rreturn\nControl:\001\002\037 end\nUnicode: caf\xc3\xa9 \xe2\x80\x94 na\xc3\xafve \xe2\x9c\x93 \xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e\n{"json": "inside"}\n' > "$(rules_file)"
