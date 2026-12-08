@@ -3,9 +3,13 @@
 
 import type { Checklist, Item, Loaded, Status } from '../types'
 import type { UsageOperation } from './usage'
+import { EtaError, etaLine, parseEta, showEta } from './eta'
+import { MONTHS, formatClock } from './time'
 import { UsageError, applyUsage, checkUsage, localDate, normalizeUsage, usageText } from './usage'
 
 export type { Checklist, Item, Loaded, Status, SummaryPair, Usage, UsageDay } from '../types'
+
+export { formatClock, isoLocal } from './time'
 
 export const FILE_NAME = '.list.json'
 
@@ -105,6 +109,7 @@ export const normalize = (raw: Json): Checklist => ({
     description: text(item.description),
     detail: text(item.detail),
     progress: clampProgress(item.progress),
+    eta: typeof item.eta === 'string' ? item.eta.trim() : '',
   })),
   usage: normalizeUsage(raw.usage),
 })
@@ -156,17 +161,6 @@ export const STATUS_SYMBOL: Record<Status, string> = {
 
 // ---------------------------------------------------------------- time
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** `5:20 PM`, in the machine's local time. */
-export const formatClock = (date: Date): string => {
-  const hours = date.getHours()
-  const minutes = String(date.getMinutes()).padStart(2, '0')
-  const hour12 = hours % 12 === 0 ? 12 : hours % 12
-
-  return `${hour12}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`
-}
-
 const isSameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 
@@ -180,19 +174,6 @@ export const formatUpdated = (updated: string, now: Date): string => {
   const day = isSameDay(date, now) ? '' : `${MONTHS[date.getMonth()]} ${date.getDate()}, `
 
   return `Updated ${day}${formatClock(date)}`
-}
-
-/** An ISO time with the machine's own offset: `2026-11-30T17:20:00-08:00`. */
-export const isoLocal = (date: Date): string => {
-  const pad = (n: number) => String(Math.abs(n)).padStart(2, '0')
-  const offset = -date.getTimezoneOffset()
-  const sign = offset < 0 ? '-' : '+'
-
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
-    `${sign}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`
-  )
 }
 
 // ---------------------------------------------------------------- text summary
@@ -227,7 +208,8 @@ export const summaryText = (loaded: Loaded, now: Date): string => {
       const id = item.id === '' ? '' : `${item.id}. `
       const progress = item.status === 'in_progress' && item.progress !== null ? `, ${item.progress}%` : ''
       const detail = item.detail === '' ? '' : `: ${item.detail}`
-      lines.push(`- ${id}${item.title}${detail}${progress}`)
+      const eta = etaLine(showEta(item.eta, now))
+      lines.push(`- ${id}${item.title}${detail}${progress}${eta === '' ? '' : `, ETA ${eta}`}`)
       if (item.description.trim() !== '') {
         lines.push(`  ${item.description.trim().replace(/\s*\n\s*/g, ' ')}`)
       }
@@ -248,6 +230,7 @@ export type Operation = UsageOperation & {
   match?: string
   status?: string
   progress?: number | null
+  eta?: string | null
   detail?: string
   description?: string
   title?: string
@@ -339,6 +322,29 @@ const progressOf = (value: unknown): number | null => {
   return clampProgress(value)
 }
 
+// Sets or clears the item's eta. A done item has none: `doneAt` says when it
+// finished, so marking one done clears it.
+const setEta = (item: Json, operation: Operation, updated: string) => {
+  let eta: string | null = null
+  if (operation.eta !== undefined) {
+    try {
+      eta = parseEta(operation.eta, new Date(updated))
+    } catch (error) {
+      throw error instanceof EtaError ? new EditError(error.message) : error
+    }
+  }
+
+  if (eta !== null && item.status === 'done') {
+    throw new EditError(`"${text(item.title)}" is done, so it can’t have an "eta".`)
+  }
+
+  if (eta !== null) {
+    item.eta = eta
+  } else if (operation.eta !== undefined || operation.status === 'done') {
+    delete item.eta
+  }
+}
+
 /**
  * Applies the operations to a copy of the raw file object, keeping every key
  * the operations don't touch, and returns it with one line per change. An item
@@ -388,6 +394,8 @@ export const applyOperations = (
           item.id = operation.id
         }
 
+        setEta(item, operation, updated)
+
         if (item.status === 'done' && !wasDone) {
           item.doneAt = updated
         } else if (item.status !== 'done') {
@@ -421,6 +429,7 @@ export const applyOperations = (
           detail: operation.detail ?? '',
           progress,
         }
+        setEta(item, operation, updated)
         if (status === 'done') {
           item.doneAt = updated
         }

@@ -3,6 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { STATUS_SYMBOL, applyOperations, formatClock, formatUpdated, isoLocal, parseChecklist } from '../hooks/checklist'
+import { etaLine, parseEta, showEta } from '../hooks/eta'
 import { calendarWeeks, normalizeUsage, usageDays } from '../hooks/usage'
 
 const ROOT = '/work/demo'
@@ -824,5 +825,161 @@ describe('rules', () => {
   test('an unknown status reads as malformed', () => {
     const loaded = parseChecklist(JSON.stringify({ version: 1, items: [{ status: 'later', title: 'x' }] }))
     expect(loaded.kind).toBe('invalid')
+  })
+})
+
+// Local times from the fixed clock, Mon Nov 30 2026 5:20 PM, so each expected
+// text holds in any zone.
+const at = (month: number, day: number, hours: number, minutes = 0) => isoLocal(new Date(2026, month - 1, day, hours, minutes))
+const eta = (value: string, now = new Date(NOW)) => etaLine(showEta(value, now))
+
+describe('eta', () => {
+  test('the tool’s forms: an ISO time, a duration from now, a short text, or nothing', () => {
+    const now = new Date(NOW)
+    expect(parseEta('2026-12-01T14:00:00-08:00', now)).toBe('2026-12-01T14:00:00-08:00')
+    expect(parseEta(' 2026-12-01T22:00Z ', now)).toBe('2026-12-01T22:00Z')
+    expect(parseEta('45m', now)).toBe(at(11, 30, 18, 5))
+    expect(parseEta('2h', now)).toBe(at(11, 30, 19, 20))
+    expect(parseEta('1h30m', now)).toBe(at(11, 30, 18, 50))
+    expect(parseEta('1h 30m', now)).toBe(at(11, 30, 18, 50))
+    expect(parseEta('2d', now)).toBe(at(12, 2, 17, 20))
+    expect(parseEta('2 h after your OK', now)).toBe('2 h after your OK')
+    expect(parseEta('a day  after your OK', now)).toBe('a day after your OK')
+    expect(parseEta('x'.repeat(24), now)).toBe('x'.repeat(24))
+    for (const empty of [null, '', '  ']) {
+      expect(parseEta(empty, now)).toBeNull()
+    }
+  })
+
+  test('what looks like a time but can’t be read is refused, and so is long text', () => {
+    const now = new Date(NOW)
+    for (const bad of [
+      '2026-12-01', '2026-12-01T14:00:00', '2026-13-01T14:00:00Z', '2026-02-30T14:00:00Z', '2026-12-01T25:00:00Z', '2026-12-01 2 PM',
+      '3 PM', '17:30', 'Wed 2 PM', 'Dec 19', 'tomorrow', 'in 2 hours', '2 h', '1.5h', '90s', '2w', '-30m', '30m2h', '45',
+    ]) {
+      expect(() => parseEta(bad, now)).toThrow(/can’t be read as a time/)
+    }
+
+    expect(() => parseEta('0m', now)).toThrow(/longer than zero/)
+    expect(() => parseEta('99999999999d', now)).toThrow(/too far/)
+    expect(() => parseEta('x'.repeat(25), now)).toThrow(/24 characters/)
+    expect(() => parseEta(45, now)).toThrow(/must be/)
+  })
+
+  test('clock formats: today, another day within a week, later', () => {
+    expect(eta(at(11, 30, 22, 45))).toBe('10:45 PM (in 5 h)')
+    expect(eta(at(11, 30, 18, 0))).toBe('6:00 PM (in 40 min)')
+    expect(eta(at(12, 1, 0, 0))).toBe('Tue 12 AM (in 7 h)')
+    expect(eta(at(12, 2, 14))).toBe('Wed 2 PM (in 2 days)')
+    expect(eta(at(12, 2, 14, 30))).toBe('Wed 2:30 PM (in 2 days)')
+    expect(eta(at(12, 6, 9))).toBe('Sun 9 AM (in 6 days)')
+    // A week on, the weekday would read as today.
+    expect(eta(at(12, 7, 9))).toBe('Dec 7 (in 7 days)')
+    expect(eta(at(12, 19, 9))).toBe('Dec 19 (in 19 days)')
+    // The same moment written in another zone shows as the local clock.
+    expect(eta(new Date(2026, 11, 2, 14).toISOString())).toBe('Wed 2 PM (in 2 days)')
+  })
+
+  test('the time left: minutes, then half hours to 3, then hours, then days', () => {
+    const left = (minutes: number) => {
+      const shown = showEta(isoLocal(new Date(NOW + minutes * 60_000)), new Date(NOW))
+
+      return shown.kind === 'time' ? shown.note : ''
+    }
+    expect([0.5, 1, 59, 60, 80, 90, 150, 175, 200, 35 * 60, 36 * 60, 49 * 60].map(left)).toEqual([
+      'in 1 min', 'in 1 min', 'in 59 min', 'in 1 h', 'in 1.5 h', 'in 1.5 h', 'in 2.5 h', 'in 3 h', 'in 3 h', 'in 35 h', 'in 2 days', 'in 2 days',
+    ])
+  })
+
+  test('a passed time is late, a text shows as it is, nothing shows nothing', () => {
+    expect(eta(at(11, 30, 16, 10))).toBe('late (was 4:10 PM)')
+    expect(eta(at(11, 30, 17, 20))).toBe('late (was 5:20 PM)')
+    expect(eta(at(11, 29, 14))).toBe('late (was Sun 2 PM)')
+    expect(eta(at(11, 20, 14))).toBe('late (was Nov 20)')
+    expect(eta('2 h after your OK')).toBe('2 h after your OK')
+    expect(eta('')).toBe('')
+  })
+
+  test('a file’s eta loads; missing, null and wrong types load as none', () => {
+    const loaded = parseChecklist(
+      JSON.stringify({
+        version: 1,
+        items: [undefined, null, 5, {}, '', '2 h after your OK', at(12, 1, 9)].map(value => ({ status: 'queued', title: 'x', eta: value })),
+      }),
+    )
+    expect(loaded.kind === 'ok' && loaded.list.items.map(item => item.eta)).toEqual(['', '', '', '', '', '2 h after your OK', at(12, 1, 9)])
+  })
+
+  test('set and add take an eta; null or empty removes the key', () => {
+    const updated = isoLocal(new Date(NOW))
+    const itemOf = (raw: Record<string, unknown>, id: string) =>
+      (raw.items as Record<string, unknown>[]).find(item => item.id === id) as Record<string, unknown>
+
+    const { raw } = applyOperations(
+      FIXTURE,
+      [
+        { op: 'set', match: '2', eta: '45m' },
+        { op: 'set', match: '5', eta: '2 h after your OK' },
+        { op: 'add', id: '8', title: 'Later', eta: '1h30m' },
+      ],
+      updated,
+    )
+    expect(itemOf(raw, '2').eta).toBe(at(11, 30, 18, 5))
+    expect(itemOf(raw, '5').eta).toBe('2 h after your OK')
+    expect(itemOf(raw, '8').eta).toBe(at(11, 30, 18, 50))
+    expect(itemOf(raw, '3')).not.toHaveProperty('eta')
+
+    const kept = applyOperations(raw, [{ op: 'set', match: '2', progress: 5 }], updated)
+    expect(itemOf(kept.raw, '2').eta).toBe(at(11, 30, 18, 5))
+    for (const empty of [null, '']) {
+      const cleared = applyOperations(raw, [{ op: 'set', match: '2', eta: empty }], updated)
+      expect(itemOf(cleared.raw, '2')).not.toHaveProperty('eta')
+    }
+
+    expect(() => applyOperations(FIXTURE, [{ op: 'set', match: '2', eta: '3 PM' }], updated)).toThrow(/can’t be read as a time/)
+  })
+
+  test('marking an item done clears its eta, and a done item takes none', () => {
+    const updated = isoLocal(new Date(NOW))
+    const archive = [{ date: '2026-11-29', items: [{ status: 'done', id: '9', title: 'Earlier', eta: 'kept' }] }]
+    const source = { ...FIXTURE, archive, items: FIXTURE.items.map(item => (item.id === '2' ? { ...item, eta: at(12, 1, 9) } : item)) }
+    const { raw } = applyOperations(source, [{ op: 'set', match: '2', status: 'done' }], updated)
+    const item = (raw.items as Record<string, unknown>[]).find(entry => entry.id === '2')
+    expect(item).not.toHaveProperty('eta')
+    expect(item?.doneAt).toBe(updated)
+    expect(raw.archive).toEqual(archive)
+
+    applyOperations(source, [{ op: 'set', match: '2', status: 'done', eta: null }], updated)
+    expect(() => applyOperations(source, [{ op: 'set', match: '1', eta: '2h' }], updated)).toThrow(/done/)
+    expect(() => applyOperations(source, [{ op: 'add', title: 'x', status: 'done', eta: '2h' }], updated)).toThrow(/done/)
+  })
+
+  test('the tool writes the eta, returns it in its text, and refuses a bad one', async ($, on) => {
+    const { state } = world(on, { [FILE]: JSON.stringify(FIXTURE) })
+    await start($)
+
+    const ran = await $.tool.call({
+      tool: TOOL,
+      operations: [
+        { op: 'set', match: 'checklist pane', eta: '40m' },
+        { op: 'set', match: '2', eta: at(12, 2, 14) },
+        { op: 'set', match: '5', eta: '2 h after your OK' },
+      ],
+    })
+    expect(ran.isError).toBeUndefined()
+    expect(String(ran.result)).toContain('- Checklist pane: on feat/pane, 40%, ETA 6:00 PM (in 40 min)\n')
+    expect(String(ran.result)).toContain('- 2. Fix the squad bug: starts 12:01 AM Tue, ETA Wed 2 PM (in 2 days)\n')
+    expect(String(ran.result)).toContain('- 3. Parties for 2v2\n')
+    expect(String(ran.result)).toContain('- 5. Balance pass: your go, ETA 2 h after your OK\n')
+
+    const before = state.files.get(FILE)
+    const refused = await $.tool.call({ tool: TOOL, operations: [{ op: 'set', match: '2', eta: 'Wed 2 PM' }] })
+    expect(refused.isError).toBe(true)
+    expect(state.files.get(FILE)).toBe(before)
+
+    const schema = state.toolSchema as { properties: { operations: { items: { properties: Record<string, { type: unknown }> } } } }
+    expect(schema.properties.operations.items.properties.eta?.type).toEqual(['string', 'null'])
+    expect(state.toolDescription).toMatch(/set:.*\beta\b/)
+    expect(state.toolDescription).toMatch(/add:.*`eta`/)
   })
 })

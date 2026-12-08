@@ -2,6 +2,7 @@
 // engine calls, like checklist.ts.
 
 import type { Usage, UsageDay } from '../types'
+import { MONTHS, shortClock } from './time'
 
 type Json = Record<string, unknown>
 
@@ -91,7 +92,6 @@ export type CalendarDay = {
   note: string
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 /** `2026-12-02` for the machine's local day. */
@@ -188,20 +188,12 @@ export const calendarWeeks = (days: readonly CalendarDay[]): (CalendarDay | null
   return weeks
 }
 
-const clock = (date: Date): string => {
-  const hours = date.getHours()
-  const minutes = date.getMinutes()
-  const hour12 = hours % 12 === 0 ? 12 : hours % 12
-
-  return `${hour12}${minutes === 0 ? '' : `:${String(minutes).padStart(2, '0')}`} ${hours < 12 ? 'AM' : 'PM'}`
-}
-
 /** `Now 68% · resets Sat 10 PM`, with either part left out when the file lacks it. */
 export const usageFooter = (usage: Usage): string => {
   const reset = new Date(usage.resets)
   const shown = [
     usage.now.weekly === null ? '' : `Now ${percent(usage.now.weekly)}`,
-    usage.resets === '' || Number.isNaN(reset.getTime()) ? '' : `resets ${WEEKDAYS[reset.getDay()]} ${clock(reset)}`,
+    usage.resets === '' || Number.isNaN(reset.getTime()) ? '' : `resets ${WEEKDAYS[reset.getDay()]} ${shortClock(reset)}`,
   ].filter(Boolean)
 
   return shown.join(' · ')

@@ -9,6 +9,8 @@ export type Item = {
   /** Where it runs or what it waits for: a branch, a start time, a commit. */
   detail: string
   progress: number | null
+  /** When it's expected to be finished: an ISO time or a short text; empty when there's none. */
+  eta: string
 }
 
 export type SummaryPair = { label: string; value: string }
