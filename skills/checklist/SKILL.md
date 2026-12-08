@@ -44,9 +44,9 @@ This skill keeps the session's task queue and its status checklist together, in 
     { "label": "Agents at once", "value": "2 max" }
   ],
   "items": [
-    { "status": "in_progress", "id": "3", "title": "GPX import", "detail": "agent on feat/gpx-import", "progress": 60 },
-    { "status": "queued", "id": "4", "title": "GPX export", "detail": "after 3", "progress": null },
-    { "status": "waiting", "id": "5", "title": "Pricing page", "detail": "needs your OK to publish", "progress": null },
+    { "status": "in_progress", "id": "3", "title": "GPX import", "detail": "agent on feat/gpx-import", "progress": 60, "eta": "2026-11-30T15:30:00-08:00" },
+    { "status": "queued", "id": "4", "title": "GPX export", "detail": "after 3", "progress": null, "eta": "2026-11-30T17:00:00-08:00" },
+    { "status": "waiting", "id": "5", "title": "Pricing page", "detail": "needs your OK to publish", "progress": null, "eta": "15 min after your OK" },
     { "status": "done", "id": "2", "title": "Trail search", "detail": "4d7b1a2", "progress": 100, "doneAt": "2026-11-30T11:05:00-08:00" }
   ],
   "archive": [
@@ -72,8 +72,9 @@ This skill keeps the session's task queue and its status checklist together, in 
   - `title`: the task in short, plain words, 32 characters at most. If the plan has an internal code for a task, use its plain name instead. No emoji.
   - `description` (optional): a sentence or two on what the task is and why. The pane shows it as its widest column; `.list.md` leaves it out.
   - `detail`: one short phrase, 40 characters at most, so the row fits on one line. For an item in progress, who works on it (an agent, a cloud agent, or `me` in a single-agent session) and the branch. For a queued item, when it starts: `next`, `after 3`, `when a slot frees`, or a time during a usage stop (`starts 12:01 AM Tue`). For a waiting item, what the user has to give, starting with `needs` (see "Queued or gated"). For a done item, the merge commit or the release.
-  - The renderer cuts a longer title or detail and ends it with `…`, so a cut never hides what the user needs: put that first.
+  - The renderer cuts a longer title, detail or ETA text and ends it with `…`, so a cut never hides what the user needs: put that first.
   - `progress`: a whole percent for an item in progress (see "The checklist reply"), `100` when done, and `null` otherwise.
+  - `eta`: for an open item, when you expect it to be finished (see "Estimating ETAs"). It's an ISO 8601 time with the offset, as in `updated`, or a text of 24 characters at most for an item that waits on the user, such as `2 h after your OK`. Missing or `null` means no estimate. Remove it when the item is done; `doneAt` says when it finished.
   - `doneAt`: for a done item, when it was finished, in the same format as `updated`. Set it when you mark the item done.
 - **`archive`**: done items from earlier days, one entry per day, newest first: `date` is the local day (`2026-11-29`) and `items` the items finished that day. The renderer fills it: each time it runs, it moves every done item finished before today out of `items` and into its day here, and saves `.list.json`. A done item without `doneAt` gets the current time and moves the next day. Never delete archived items; they stay on the checklist.
 - **`usage`** (optional): the weekly usage limit, drawn as a calendar at the bottom of both views. Leave the key out and neither view shows it.
@@ -95,7 +96,7 @@ This skill keeps the session's task queue and its status checklist together, in 
   - `now`: today's local day and the weekly percent used so far.
   - `days`: one entry per day of the usage week. `start` and `end` are the weekly percent when the day began and when it ended (now, for today), so the day used `end - start` points. `cap` is the weekly percent to stop at that day. A future day has only `cap` and `planned: true`; its budget is its cap minus where the day before stops (that day's cap, or its end once it has one). `note` is a few words, such as `resets 10 PM`.
 
-When the session has a `checklist_update` tool (the checklist-pane plugin provides it, as `mcp__checklist-pane__checklist_update`), you may use it instead of editing `.list.json` by hand. It writes the same file and keeps the keys it doesn't change, `archive` included. Marking an item done through it sets `progress` to 100 and `doneAt` to the time of the write. Its `usage` operation sets the `usage` block: `day` with `start`, `end`, `cap`, `note` or `planned`, plus `now` and `resets`. Regenerate `.list.md` after it as after any other write.
+When the session has a `checklist_update` tool (the checklist-pane plugin provides it, as `mcp__checklist-pane__checklist_update`), you may use it instead of editing `.list.json` by hand. It writes the same file and keeps the keys it doesn't change, `archive` included. Marking an item done through it sets `progress` to 100 and `doneAt` to the time of the write, and clears `eta`. Its `set` and `add` operations take `eta` as an ISO time, a text, or a duration from now (`45m`, `2h`, `1h30m`, `2d`), which it stores as an ISO time; `null` or an empty text clears it. Its `usage` operation sets the `usage` block: `day` with `start`, `end`, `cap`, `note` or `planned`, plus `now` and `resets`. Regenerate `.list.md` after it as after any other write.
 
 ## The view: `.list.md`
 
@@ -105,7 +106,7 @@ Never edit `.list.md` by hand. After each write to `.list.json`, regenerate it w
 node "${CLAUDE_SKILL_DIR}/render-list.mjs" <project folder>
 ```
 
-The folder defaults to the current one. The renderer writes a title, a bold summary line with `updated` in 12-hour local time, then the items as a column-aligned text table inside a `diff` code block, with a key line under it. It pads every column, pads queued rows to full width so their closing `@@` lines up, and writes the owner's name in capitals in the waiting label. Diff highlighting colors each row by the mark at its start, so the colors show in any viewer that highlights code, even one that strips HTML:
+The folder defaults to the current one. The renderer writes a title, a bold summary line with `updated` in 12-hour local time, then the items as a column-aligned text table inside a `diff` code block, with a key line under it. It pads every column, pads queued rows to full width so their closing `@@` lines up, and writes the owner's name in capitals in the waiting label. When an open item has an `eta`, an ETA column comes last: `3:30 PM` for today, `Wed 2 PM` for another day within a week, `Dec 19` for later, `late (was 2:10 PM)` for a time that had passed when the file was rendered, and a text as it is. The pane also shows the time left, such as `in 40 min`. Diff highlighting colors each row by the mark at its start, so the colors show in any viewer that highlights code, even one that strips HTML:
 
 | Mark | Status | Color |
 | :- | :- | :- |
@@ -122,11 +123,11 @@ The header row and its dashed rule have no mark and stay uncolored. The example 
 **Updated 2:50 PM PST, Mon Nov 30 2026** · main `31844a1` · Last full check **812/812 green** · Running **2 agents** · Agents at once **2 max**
 
 ```diff
-   STATUS          #  TASK          WHERE / WAITS FOR         PROGRESS
-   --------------  -  ------------  ------------------------  --------------
-!  IN PROGRESS     3  GPX import    agent on feat/gpx-import  ██████░░░░ 60%
-@@ QUEUED          4  GPX export    after 3                                  @@
--  WAITING ON SAM  5  Pricing page  needs your OK to publish
+   STATUS          #  TASK          WHERE / WAITS FOR         PROGRESS        ETA
+   --------------  -  ------------  ------------------------  --------------  --------------------
+!  IN PROGRESS     3  GPX import    agent on feat/gpx-import  ██████░░░░ 60%  3:30 PM
+@@ QUEUED          4  GPX export    after 3                                   5:00 PM              @@
+-  WAITING ON SAM  5  Pricing page  needs your OK to publish                  15 min after your OK
 +  DONE            2  Trail search  4d7b1a2                   100%
 ```
 
@@ -174,14 +175,28 @@ Update `.list.json`, with a fresh `updated` time and summary, then regenerate `.
 - the session starts, resumes or wakes in a new day, so yesterday's done items move to the archive.
 - the weekly usage moves, when the file has `usage`: bring today's `end` and `now` up to date, and give the day before its final `end`.
 
-Refresh the percents whenever you update. Commits alone don't need an update.
+Refresh the percents and the ETAs whenever you update, and on each heartbeat. Commits alone don't need an update.
+
+## Estimating ETAs
+
+Every open item gets an `eta`. For an item in progress or queued, it's the time you expect it to be finished. For a waiting item, it's a text saying how long the item takes once the user has answered, such as `2 h after your OK` or `a day after your answer`.
+
+Work the time out from:
+
+- **The work left**: the plan steps still open, the tests and the merge, and how long similar items on this list took.
+- **What it waits for**: the items before it, a shared test run, a free agent slot. A queued item's time starts from when it can start, so it's never earlier than the ETA of an item it depends on.
+- **Usage stops** (see "Usage limits" in `session-kit:start`): an item that can't finish before the next stop gets a time after the next wake, counting only the hours the session works.
+
+Round to what's honest: to 5 minutes when it's under an hour away, to 15 or 30 minutes beyond that, and to a day for anything long.
+
+When an ETA has passed and the item is still open, look at what's left and set a new time. An open item never keeps a passed ETA after an update or a heartbeat.
 
 ## Setting it up
 
 When the user asks for a task list or a progress file, or asks to add something to a list that doesn't exist yet:
 
 1. Gather the open work: this conversation, the session's plan file, specs in `.task/` whose status isn't `done`, a handover file if there is one, unmerged branches (`git branch --no-merged`), and the agents still running.
-2. Give each item a status: in progress, queued, waiting on the user, or done (finished this session), using "Queued or gated" below.
+2. Give each item a status: in progress, queued, waiting on the user, or done (finished this session), using "Queued or gated" below. Give each open item an ETA.
 3. Write `.list.json`, render `.list.md`, and keep both out of git (see "The files").
 4. Reply with the checklist (see "The checklist reply") and the path of `.list.md`.
 
@@ -190,8 +205,8 @@ When the user asks for a task list or a progress file, or asks to add something 
 When the user says "add X to the list", "queue X" or "put X on the list":
 
 1. Give it the next number. Put it at the end of the queue unless the user says where ("next", "before 4", "after the export work") or it depends on an item further down.
-2. Decide whether it's queued or gated (next section). When the user says it needs brainstorming, questions or their input, it waits with `needs you for questions`.
-3. Update `.list.json`, render `.list.md`, and confirm in one line, such as `Added 9. Map legend: queued, after 4.` or `Added 10. Pricing page: needs your OK to publish.`
+2. Decide whether it's queued or gated (next section). When the user says it needs brainstorming, questions or their input, it waits with `needs you for questions`. Give it an ETA either way.
+3. Update `.list.json`, render `.list.md`, and confirm in one line, such as `Added 9. Map legend: queued, after 4, ETA 6:30 PM.` or `Added 10. Pricing page: needs your OK to publish, ETA 15 min after your OK.`
 4. If it's queued, ready, and a slot is free, start it (see "Working the queue"), unless a usage stop holds: then it waits for the wake-up, with its start time in `detail`, unless the user said to do it now (see "New tasks during a stop" in `session-kit:start`).
 
 ## Queued or gated
@@ -217,13 +232,27 @@ A gate lifts when the user gives the go, answers the question, or is back for th
 
 When the user asks for status ("checklist me", "status", "what's running", "what's queued", "progress"):
 
-1. Refresh first: check each running agent and background job, the git log on main, recent merges and the last test results. Update the percents in `.list.json` and render `.list.md`.
+1. Refresh first: check each running agent and background job, the git log on main, recent merges and the last test results. Update the percents and ETAs in `.list.json` and render `.list.md`.
 2. Reply with the checklist in three parts, matching the list:
    - **Done**: what's merged and verified.
-   - **In progress**: each item with a rough percent and a text bar.
-   - **Not started**: the queued items in order, each with when it starts, then the items waiting on the user, each with its gate.
+   - **In progress**: each item with a rough percent, a text bar and its ETA.
+   - **Not started**: the queued items in order, each with when it starts and its ETA, then the items waiting on the user, each with its gate and its ETA.
 
-   Keep the lines short and in plain words. When nothing runs, give the reason from the summary's `Running` value. A narrow question ("what's running", "what's queued") gets just that part, unless the user asked for the checklist.
+   Keep the lines short and in plain words. When nothing runs, give the reason from the summary's `Running` value. A narrow question ("what's running", "what's queued") gets just that part, unless the user asked for the checklist. For the example list:
+
+   ```markdown
+   **Done**
+   - 2. Trail search (4d7b1a2)
+
+   **In progress**
+   - 3. GPX import [██████░░░░] 60%, ETA 3:30 PM
+
+   **Not started**
+   - 4. GPX export: queued, after 3, ETA 5:00 PM
+   - 5. Pricing page: needs your OK to publish, ETA 15 min after your OK
+   ```
+
+Write ETAs as `.list.md` does: 12-hour local time, with the weekday or the date when it isn't today.
 
 Estimate a percent from the plan steps done, the agent's last report and the commits on its branch. Store it as a whole number in `progress`. In the reply, show it as a ten-cell bar, one cell filled per 10%, rounded down: `[███░░░░░░░] 35%`. An item never shows 100% in progress. It moves to Done once it's merged and verified.
 
@@ -248,13 +277,21 @@ If it holds, mark it done, drop it from the queue, and take it out of any schedu
 
 ## Discord
 
-When Discord is on for the session (see `session-kit:discord`), post every time an item is checked off (merged and verified, or confirmed done when the user said so): one line naming the item, then the full checklist. Like every other post, it goes without `--ping`: it shows up silently and mentions no one. Pass the text on stdin:
+When Discord is on for the session (see `session-kit:discord`), post every time an item is checked off (merged and verified, or confirmed done when the user said so): one line naming the item, then the full checklist, with the ETA of every open item. Like every other post, it goes without `--ping`: it shows up silently and mentions no one. Pass the text on stdin:
 
 ```bash
 ~/.claude/session-kit/bin/sk-discord send --session <id> - <<'EOF'
 Done: 3. GPX import (merged, 812/812 tests green).
 
-<the checklist>
+**Done**
+- 3. GPX import (b81c0de)
+- 2. Trail search (4d7b1a2)
+
+**In progress**
+- 4. GPX export [█░░░░░░░░░] 10%, ETA 5:00 PM
+
+**Not started**
+- 5. Pricing page: needs your OK to publish, ETA 15 min after your OK
 EOF
 ```
 

@@ -14,6 +14,7 @@ import {
   serialize,
   summaryText,
 } from './checklist'
+import { etaTexts } from './eta'
 import { drawPane } from './view'
 
 const PANE = 'checklist'
@@ -24,20 +25,22 @@ const POLL_MS = 2500
 // Bump the tag when Loaded's fields change: a value an older version stored
 // outlives a reload, and the tag makes the new code read it as the initial.
 const loaded = atom({ plugin: 'checklist-pane', key: 'loaded' } as const, { kind: 'missing' } as Loaded, {
-  shape: 'loaded-3',
+  shape: 'loaded-4',
 })
 const isDoneOpen = atom({ plugin: 'checklist-pane', key: 'isDoneOpen' } as const, false)
+const etas = atom({ plugin: 'checklist-pane', key: 'etas' } as const, '')
 
 const TOOL_DESCRIPTION = [
   `Updates the project's task checklist, ${FILE_NAME} in the session's working directory, which the Checklist pane shows live. Use it instead of editing the file by hand.`,
   'Each operation is one of:',
-  '- set: change the item found by `match` (its id, else its title, else a unique part of its title): status, progress, title, description, detail or id.',
-  '- add: a new item; `title` is required, `status` defaults to queued, and `description`, `detail`, `id` and `progress` are optional. It goes at the end of its status group (a done item goes to the top of the done group).',
+  '- set: change the item found by `match` (its id, else its title, else a unique part of its title): status, progress, eta, title, description, detail or id.',
+  '- add: a new item; `title` is required, `status` defaults to queued, and `description`, `detail`, `id`, `progress` and `eta` are optional. It goes at the end of its status group (a done item goes to the top of the done group).',
   '- remove: delete the item found by `match`.',
   '- summary: set a header value by `label`; an empty or null `value` removes it.',
   '- usage: set the weekly usage block shown as a calendar under the table. `day` (YYYY-MM-DD) creates or updates that day with `start` and `end` (the weekly percent when the day began and when it ended, or now), `cap` (the weekly percent to stop at that day), `note` and `planned` (true for a future day that has only a cap). A number set to null clears it; giving start or end drops `planned`. `now` ({ weekly, date }) sets the current weekly percent and today\'s date, `resets` the ISO time the weekly limit resets, `title` the block\'s heading.',
   'The pane shows `description` as the main column: a sentence or two on what the task is and why, in plain words. Keep `detail` short: where it runs or what it waits for.',
   'Statuses: in_progress, queued (starts on its own, in order), waiting (on the owner), done. Marking an item done sets progress to 100 unless you give one, and records `doneAt`, the time it finished.',
+  '`eta` is when an open item is expected to be finished: an ISO time with its offset, a duration from now (45m, 2h, 1h30m, 2d), which is stored as the ISO time, or a text of 24 characters at most for an item that waits on the owner (2 h after your OK). Null or empty clears it. Anything else that looks like a time is refused. Marking an item done clears its `eta`, and a done item can’t be given one.',
   'Every change bumps `updated`. With an empty operations list it returns the current list.',
 ].join('\n')
 
@@ -54,6 +57,11 @@ const TOOL_SCHEMA = {
           match: { type: 'string', description: 'set, remove: the item’s id or title.' },
           status: { type: 'string', enum: ['in_progress', 'queued', 'waiting', 'done'] },
           progress: { type: ['number', 'null'], minimum: 0, maximum: 100, description: 'Percent done.' },
+          eta: {
+            type: ['string', 'null'],
+            description:
+              'set, add: when it should be finished. An ISO time with its offset, a duration from now (45m, 2h, 1h30m, 2d), or a text of 24 characters at most (2 h after your OK). Null or empty clears it.',
+          },
           detail: { type: 'string', description: 'Short muted note: where it runs or what it waits for (branch, start time, commit).' },
           title: { type: 'string', description: 'The task’s name, a few words; for usage, the block’s heading.' },
           description: {
@@ -148,6 +156,17 @@ const refresh = async ($: $, isForced = false) => {
   await store($, source === undefined ? { kind: 'missing' } : parseChecklist(source))
 }
 
+// The time left in an ETA changes while the file doesn't. The pane reads this
+// value while it draws, so writing it only when a shown text changes redraws
+// once a minute at most for each item due within the hour, and rarely for others.
+const refreshEtas = async ($: $) => {
+  const current = await read($, loaded)
+  const next = current.kind === 'ok' ? etaTexts(current.list.items, new Date(await $.clock.now())) : ''
+  if ((await read($, etas)) !== next) {
+    await update($, etas, () => next)
+  }
+}
+
 // Another plugin may already own /checklist (session-kit's skill does). The
 // engine refuses the name then, so fall back to /checklist-pane, and if that
 // is refused too, go on without a command: the pane and the tool still load.
@@ -189,8 +208,12 @@ export const register: Register = on => {
       isDeferred: false,
     })
     await refresh($, true).catch(() => undefined)
+    await refreshEtas($).catch(() => undefined)
     $.clock.every(POLL_MS, () => {
-      void refresh($).catch(() => undefined)
+      void refresh($)
+        .catch(() => undefined)
+        .then(() => refreshEtas($))
+        .catch(() => undefined)
     })
 
     // Open the pane unasked only in a project that has a checklist, and only
@@ -275,6 +298,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const placement = e.props.placement === 'widget' || e.props.placement === 'inline' ? e.props.placement : 'dock'
+    await read($, etas)
 
     return drawPane(
       {
