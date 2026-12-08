@@ -87,15 +87,15 @@ Each spec has a status (drafting, awaiting go-ahead, approved, in progress, done
 
 Ask Claude to set up a task list ("set up a task list", "make a progress file"), and it keeps the session's queue and status checklist in two files at the top of the project:
 
-- `.list.json` holds the list: every item with its status, number, title, details and progress, plus a short summary (main's commit, the last full test run, what's running, the agent cap, the next wake-up). Claude updates it after every change. The [checklist pane](#checklist-pane) shows the same file beside the chat.
-- `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. Done items stay in the table for the day they finish. After that they move to an Archive section below it, listed by day, so they stay on the checklist without crowding it. The skill's renderer, `skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
+- `.list.json` holds the list: every item with its status, number, title, details, progress and ETA, plus a short summary (main's commit, the last full test run, what's running, the agent cap, the next wake-up). Claude updates it after every change. The [checklist pane](#checklist-pane) shows the same file beside the chat.
+- `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. The last column is each open item's ETA: a time, or for an item waiting on you, how long it takes after your answer, such as `2 h after your OK`. Done items stay in the table for the day they finish. After that they move to an Archive section below it, listed by day, so they stay on the checklist without crowding it. The skill's renderer, `skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
 
 Both files are kept out of git through the clone's private exclude file, the same way task specs are.
 
 Every open item is either queued or waiting on you. Claude starts queued items on its own, in order, as agent slots free up, including after a usage-limit wake-up. Items waiting on you (your OK, your answer, or you at the keyboard for brainstorm questions) never start by themselves, autonomous mode included. Each one says what it needs from you in a few words, such as "needs your OK to push" or "needs your answer: SQLite or Postgres?", and every row fits on one line: a task name over 32 characters or a detail over 40 is cut short.
 
 - "add X to the list" adds an item, decides whether it's queued or waits on you, and confirms in one line.
-- "checklist me", "status" or "what's queued" gets the checklist: done, in progress with a percent and a bar, and not started, split into queued and waiting on you.
+- "checklist me", "status" or "what's queued" gets the checklist: done, in progress with a percent and a bar, and not started, split into queued and waiting on you. Every open item has its ETA.
 - "this is fixed already" makes Claude check git, the code or the releases before it checks the item off.
 - With [Discord](#discord) on, each item checked off posts one line and the full checklist, silently, like every other post.
 
@@ -111,7 +111,7 @@ checklist-pane is a second plugin in the session-kit marketplace. It shows the t
 
 From your shell, `claude plugin install checklist-pane@session-kit` does the same. In the desktop app, where `/plugin` doesn't run, click + next to the prompt box, then Plugins, add the `ducky8x/session-kit` marketplace if it isn't there yet, and add checklist-pane.
 
-- **The pane**: one table, split into in progress, queued, waiting on you and done, with each item's description, where it runs or what it waits for, and a progress bar. Done is folded until you open it. When the file has a `usage` block, a calendar of the usage week sits under the table.
+- **The pane**: one table, split into in progress, queued, waiting on you and done, with each item's description, where it runs or what it waits for, a progress bar, and its ETA with the time left. An ETA that has passed reads `late`. Done is folded until you open it. When the file has a `usage` block, a calendar of the usage week sits under the table.
 - **`/checklist-pane`** opens the pane. session-kit's checklist skill keeps `/checklist`, so with both plugins installed the pane's command is `/checklist-pane`. Without session-kit, the pane takes `/checklist`.
 - **A `checklist_update` tool** that Claude uses to change the list instead of editing the JSON by hand. It writes the same file the checklist skill reads: it keeps the `archive`, and it records `doneAt` when it marks an item done. Claude still regenerates `.list.md` after it.
 
