@@ -125,6 +125,79 @@ for want in "Rework the whole onboarding flo…" "needs your answer: which plan 
   if grep -q -F -e "$want" "$D/.list.md"; then pass "renders $want"; else fail "renders $want" "$(cat "$D/.list.md")"; fi
 done
 
+echo "== render: the ETA column"
+new_dir eta
+cat > "$D/.list.json" <<'JSON'
+{"version":1,"project":"P","owner":"sam","updated":"2026-11-30T17:20:00-08:00","items":[
+ {"status":"in_progress","id":"1","title":"Import","detail":"me","progress":64,"eta":"2026-11-30T18:00:00-08:00"},
+ {"status":"in_progress","id":"2","title":"Search","detail":"me","progress":5,"eta":"2026-11-30T16:10:00-08:00"},
+ {"status":"queued","id":"3","title":"Export","detail":"after 1","progress":null,"eta":"2026-12-01T22:00:00Z"},
+ {"status":"queued","id":"4","title":"Tiles","detail":"after 3","progress":null,"eta":"2026-12-02T14:30:00-08:00"},
+ {"status":"queued","id":"5","title":"Themes","detail":"after 4","progress":null,"eta":"2026-12-19T09:00:00-08:00"},
+ {"status":"queued","id":"6","title":"Icons","detail":"after 5","progress":null,"eta":null},
+ {"status":"waiting","id":"7","title":"Pricing","detail":"needs your OK to publish","progress":null,"eta":"2 h after your OK"},
+ {"status":"done","id":"8","title":"Login","detail":"9c1e2f0","progress":100,"doneAt":"2026-11-30T10:00:00-08:00","eta":"2026-11-30T11:00:00-08:00"}]}
+JSON
+cp "$D/.list.json" "$TMP_ROOT/eta-before.json"
+cat > "$TMP_ROOT/expected-eta.md" <<'MD'
+# P progress
+
+**Updated 5:20 PM PST, Mon Nov 30 2026**
+
+```diff
+   STATUS          #  TASK     WHERE / WAITS FOR         PROGRESS        ETA
+   --------------  -  -------  ------------------------  --------------  ------------------
+!  IN PROGRESS     1  Import   me                        ██████░░░░ 64%  6:00 PM
+!  IN PROGRESS     2  Search   me                        ░░░░░░░░░░ 5%   late (was 4:10 PM)
+@@ QUEUED          3  Export   after 1                                   Tue 2 PM           @@
+@@ QUEUED          4  Tiles    after 3                                   Wed 2:30 PM        @@
+@@ QUEUED          5  Themes   after 4                                   Dec 19             @@
+@@ QUEUED          6  Icons    after 5                                                      @@
+-  WAITING ON SAM  7  Pricing  needs your OK to publish                  2 h after your OK
++  DONE            8  Login    9c1e2f0                   100%
+```
+
+Key: `!` in progress · `@@` queued (starts on its own) · `-` waiting on sam · `+` done
+MD
+SK_LIST_NOW=2026-11-30T17:20:00-08:00 render
+expect_status "a list with ETAs exits 0" 0
+expect_md "ETAs show as a clock time, a day, a date, late or text, and queued rows still line up" "$TMP_ROOT/expected-eta.md"
+if cmp -s "$D/.list.json" "$TMP_ROOT/eta-before.json"; then pass "the ETAs in .list.json are untouched"; else fail "the ETAs in .list.json are untouched"; fi
+
+SK_LIST_NOW=2026-12-01T09:00:00-08:00 render
+got=$(node -e '
+const l = JSON.parse(require("fs").readFileSync(process.argv[1] + "/.list.json", "utf8"));
+console.log(l.items.map((i) => i.eta ?? "-").join(","), "|", l.archive[0].items[0].eta);
+' "$D")
+want="2026-11-30T18:00:00-08:00,2026-11-30T16:10:00-08:00,2026-12-01T22:00:00Z,2026-12-02T14:30:00-08:00,2026-12-19T09:00:00-08:00,-,2 h after your OK | 2026-11-30T11:00:00-08:00"
+if [ "$got" = "$want" ]; then pass "a rewrite for the archive keeps every ETA"; else fail "a rewrite for the archive keeps every ETA" "$got"; fi
+for want in "2:00 PM   " "late (was Mon 6 PM)"; do
+  if grep -q -F -e "$want" "$D/.list.md"; then pass "the next day it renders $want"; else fail "the next day it renders $want" "$(cat "$D/.list.md")"; fi
+done
+
+new_dir eta-odd
+cat > "$D/.list.json" <<'JSON'
+{"version":1,"project":"P","items":[
+ {"status":"waiting","id":"1","title":"a","detail":"","eta":"about three hours after you answer"},
+ {"status":"waiting","id":"2","title":"b","detail":"","eta":"2026-13-40T99:00:00Z"},
+ {"status":"waiting","id":"3","title":"c","detail":"","eta":5}]}
+JSON
+render
+expect_status "odd ETAs exit 0" 0
+for want in "about three hours after…" "2026-13-40T99:00:00Z"; do
+  if grep -q -F -e "$want" "$D/.list.md"; then pass "renders $want"; else fail "renders $want" "$(cat "$D/.list.md")"; fi
+done
+
+new_dir eta-none
+cat > "$D/.list.json" <<'JSON'
+{"version":1,"project":"P","items":[
+ {"status":"queued","id":"1","title":"a","detail":"next","eta":null},
+ {"status":"queued","id":"2","title":"b","detail":"after 1","eta":""},
+ {"status":"done","id":"3","title":"c","detail":"9c1e2f0","doneAt":"2026-11-30T10:00:00-08:00","eta":"2026-11-30T11:00:00-08:00"}]}
+JSON
+SK_LIST_NOW=2026-11-30T17:20:00-08:00 render
+if grep -q 'ETA' "$D/.list.md"; then fail "no open item with an ETA, no ETA column" "$(cat "$D/.list.md")"; else pass "no open item with an ETA, no ETA column"; fi
+
 echo "== render: done items from earlier days move to the archive"
 new_dir archive
 cat > "$D/.list.json" <<'JSON'

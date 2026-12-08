@@ -11,6 +11,11 @@
 // The time in `updated` is shown in 12-hour local time (the TZ variable
 // picks the zone).
 //
+// When an open item has an "eta", an ETA column follows PROGRESS: "10:45 AM"
+// today, "Wed 2 PM" less than a week away, "Dec 19" beyond that, "late" for
+// a time that has passed, or the item's text. It leaves out the time left,
+// which would be wrong as soon as the file is read later.
+//
 // Done items finished on an earlier day than today move from "items" into
 // "archive", one entry per day, newest first, and .list.json is saved with
 // the move. A done item without a "doneAt" time gets the current one, so it
@@ -34,6 +39,7 @@ const GROUPS = [
   { status: "done", mark: "+  ", label: () => "DONE" },
 ];
 const HEADERS = ["STATUS", "#", "TASK", "WHERE / WAITS FOR", "PROGRESS"];
+const ETA_HEADER = "ETA";
 const GAP = 2;
 
 class InputError extends Error {}
@@ -43,10 +49,11 @@ const text = (v) => (v == null ? "" : String(v)).replace(/\s+/g, " ").trim();
 // Width in characters, not UTF-16 units.
 const width = (s) => [...s].length;
 const pad = (s, w) => s + " ".repeat(Math.max(0, w - width(s)));
-// The most characters a task or its detail may show, so each row fits on one line. Longer text is cut and ends
+// The most characters a task, its detail or an ETA's text may show, so each row fits on one line. Longer text is cut and ends
 // in "…".
 const MAX_TITLE = 32;
 const MAX_DETAIL = 40;
+const MAX_ETA = 24;
 const cut = (s, max) => (width(s) <= max ? s : [...s].slice(0, max - 1).join("").trimEnd() + "…");
 
 // bar(60) is "██████░░░░ 60%": ten cells, one filled per 10%, rounded down.
@@ -136,6 +143,29 @@ function formatUpdated(value) {
   return `${time}, ${parts.weekday} ${parts.month} ${parts.day} ${parts.year}`;
 }
 
+// "Sat 10 PM" or "Sat 10:30 PM" in the local time zone.
+function weekdayClock(d) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", hour12: true })
+      .formatToParts(d).map((x) => [x.type, x.value]),
+  );
+  return `${p.weekday} ${p.hour}${p.minute === "00" ? "" : `:${p.minute}`} ${p.dayPeriod}`;
+}
+
+// An open item's ETA: a time in the formats named at the top, or its text.
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+function formatEta(value, now) {
+  const eta = typeof value === "string" ? text(value) : "";
+  const d = ISO_TIME.test(eta) ? new Date(eta) : null;
+  if (!d || Number.isNaN(d.getTime())) return cut(eta, MAX_ETA);
+  const [day, today] = [localDay(d), localDay(now)];
+  const days = Math.abs(noon(day) - noon(today)) / DAY_MS;
+  const when = days === 0 ? new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).format(d)
+    : days < 7 ? weekdayClock(d)
+    : `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return (d <= now ? `late (was ${when})` : when).replace(/\s/g, " ");
+}
+
 // A summary value that looks like a commit id goes in code; others in bold.
 function summaryPart({ label, value }) {
   const l = text(label);
@@ -201,12 +231,7 @@ function usageDays(usage, today) {
 // "Sat 10 PM" in the local time zone, minutes only when not on the hour.
 function formatReset(value) {
   const d = new Date(value);
-  if (!value || Number.isNaN(d.getTime())) return "";
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", hour12: true })
-      .formatToParts(d).map((x) => [x.type, x.value]),
-  );
-  return `${p.weekday} ${p.hour}${p.minute === "00" ? "" : `:${p.minute}`} ${p.dayPeriod}`;
+  return !value || Number.isNaN(d.getTime()) ? "" : weekdayClock(d);
 }
 
 function usageCell(day, isFirst) {
@@ -293,12 +318,18 @@ function render(list, now = new Date()) {
         mark: group.mark,
         queued: group.status === "queued",
         cells: [group.label(owner), text(item.id), cut(text(item.title), MAX_TITLE), cut(text(item.detail), MAX_DETAIL), progress],
+        eta: group.status === "done" ? "" : formatEta(item.eta, now),
       });
     }
   }
 
-  const widths = HEADERS.map((h, c) => Math.max(width(h), ...rows.map((r) => width(r.cells[c]))));
-  const last = HEADERS.length - 1;
+  const headers = [...HEADERS];
+  if (rows.some((r) => r.eta)) {
+    headers.push(ETA_HEADER);
+    for (const r of rows) r.cells.push(r.eta);
+  }
+  const widths = headers.map((h, c) => Math.max(width(h), ...rows.map((r) => width(r.cells[c]))));
+  const last = headers.length - 1;
   const line = (mark, cells) =>
     mark + cells.map((cell, c) => (c < last ? pad(cell, widths[c] + GAP) : cell)).join("");
   const full = 3 + widths.reduce((a, w) => a + w, 0) + GAP * last;
@@ -308,7 +339,7 @@ function render(list, now = new Date()) {
   const head = [`**Updated ${formatUpdated(list.updated)}**`, ...summary.map(summaryPart).filter(Boolean)];
   out.push(head.join(" · "), "");
   out.push("```diff");
-  out.push(line("   ", HEADERS).trimEnd());
+  out.push(line("   ", headers).trimEnd());
   out.push(line("   ", widths.map((w) => "-".repeat(w))).trimEnd());
   for (const r of rows) {
     const s = line(r.mark, r.cells);
