@@ -49,16 +49,16 @@ export const layoutFor = (columns: number): Layout =>
 const STATUS_WIDTH = Math.max(...Object.values(SHORT_LABEL).map(label => label.length)) + 3
 const TASK_WIDTH: Record<Layout, number> = { wide: 24, medium: 20, narrow: 0 }
 const WHERE_WIDTH = 20
-// With an ETA column, Task and Where give up some width to the description.
-const TASK_WIDTH_WITH_ETA = 20
-const WHERE_WIDTH_WITH_ETA = 18
+// With an ETA column, Task gives up some width. Where doesn't: branch names
+// have no spaces to wrap at.
+const TASK_WIDTH_WITH_ETA = 18
 // "Wed 12:30 PM".
 const ETA_WIDTH = 12
 const BAR_CELLS = 6
 // The bar, a space and "100%".
 const PROGRESS_WIDTH = BAR_CELLS + 6
 
-type Columns = { layout: Layout; idWidth: number; hasEta: boolean; taskWidth: number; whereWidth: number }
+type Columns = { layout: Layout; idWidth: number; hasEta: boolean; taskWidth: number }
 
 const Cell = (view: PaneView, width: number, children: RenderElement | false | undefined): RenderElement => {
   const { Box } = view.el
@@ -162,7 +162,7 @@ const EtaText = (view: PaneView, item: Item): RenderElement | false => {
 
 const Row = (view: PaneView, item: Item, key: string, columns: Columns): RenderElement => {
   const { Box, Text } = view.el
-  const { layout, idWidth, taskWidth, whereWidth } = columns
+  const { layout, idWidth, taskWidth } = columns
   const isDone = item.status === 'done'
   const description = item.description.trim()
 
@@ -195,7 +195,7 @@ const Row = (view: PaneView, item: Item, key: string, columns: Columns): RenderE
         {about}
         {layout !== 'wide' && where}
       </Box>
-      {layout === 'wide' && Cell(view, whereWidth, where)}
+      {layout === 'wide' && Cell(view, WHERE_WIDTH, where)}
       <Box key={`progress-eta-${key}`} width={PROGRESS_WIDTH} flexShrink={0} flexDirection="column">
         {ProgressText(view, item)}
         {layout !== 'wide' && EtaText(view, item)}
@@ -207,7 +207,7 @@ const Row = (view: PaneView, item: Item, key: string, columns: Columns): RenderE
 
 const HeadRow = (view: PaneView, columns: Columns): RenderElement => {
   const { Box, Text } = view.el
-  const { layout, idWidth, taskWidth, whereWidth } = columns
+  const { layout, idWidth, taskWidth } = columns
   const label = (words: string) => (
     <Text dimColor size="caption" weight="medium">
       {words}
@@ -222,7 +222,7 @@ const HeadRow = (view: PaneView, columns: Columns): RenderElement => {
       <Box flexGrow={1} flexShrink={1} minWidth={0}>
         {label(layout === 'narrow' ? 'Task' : 'Description')}
       </Box>
-      {layout === 'wide' && Cell(view, whereWidth, label('Where / waits for'))}
+      {layout === 'wide' && Cell(view, WHERE_WIDTH, label('Where / waits for'))}
       {Cell(view, PROGRESS_WIDTH, label(columns.hasEta && layout !== 'wide' ? 'Progress/ETA' : 'Progress'))}
       {layout === 'wide' && columns.hasEta && Cell(view, ETA_WIDTH, label('ETA'))}
     </Box>
@@ -280,13 +280,11 @@ const Table = (view: PaneView, list: Checklist, groups: Group[]): RenderElement 
   const layout = layoutFor(view.columns)
   const longestId = Math.max(0, ...list.items.map(item => item.id.length))
   const isWithEta = hasEta(list.items)
-  const isSqueezed = isWithEta && layout === 'wide'
   const columns: Columns = {
     layout,
     idWidth: longestId === 0 ? 0 : Math.max(2, longestId + 1),
     hasEta: isWithEta,
-    taskWidth: isSqueezed ? TASK_WIDTH_WITH_ETA : TASK_WIDTH[layout],
-    whereWidth: isSqueezed ? WHERE_WIDTH_WITH_ETA : WHERE_WIDTH,
+    taskWidth: isWithEta && layout === 'wide' ? TASK_WIDTH_WITH_ETA : TASK_WIDTH[layout],
   }
 
   return (
