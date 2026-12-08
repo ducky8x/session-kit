@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Boss and workers: every session now starts knowing that the Claude Duet main chat may hand it work. The session-start hook prints a short note on every start, `/clear`, summary, resume and fork, and the full rules are in `skills/start/main-chat.md`. Handed-over work is treated as your request relayed by a colleague, done with subagents (even in a single-agent session), never held up by `AskUserQuestion`, and reported back to the sending session, in Discord and as the session's last message. Steps that need your own yes still wait for your own word. A new session whose first message is a hand-over skips the start questions and runs multi-agent, with autonomous mode on for that task.
+- Subagents are told to report handed-over work to the agent that started them, not to the main chat.
+- In a cloud session with no rules file, the session-start hook says the rules file lives on your own computer instead of suggesting you create one. `/session-kit:start` can add a boss-and-workers block to a project's `CLAUDE.md`, so cloud sessions in that project get it even without the plugin.
 - The brainstorm skill's go-ahead question has a third answer, **Read it first**, for when you want time with the spec before deciding. The spec stays waiting for your go, the task list marks it as waiting on you ("reading the spec"), and no wake-up or heartbeat starts it.
 
 ## 0.3.3 - 2026-12-01

@@ -4,8 +4,9 @@
 # Prints context for the model on stdout; Claude Code adds a SessionStart
 # hook's plain stdout to the session's context. It prints the session id and
 # state file path, asks for the start skill on a new session, restates the
-# saved setup after a resume or a summary of the chat, names a .list.json task
-# file in the session's folder, and loads the user's rules file. It also
+# saved setup after a resume or a summary of the chat, gives the boss-and-
+# workers note for work handed over from the main chat, names a .list.json
+# task file in the session's folder, and loads the user's rules file. It also
 # prunes old state files. At the end it passes its input on to
 # workflow-ignore.sh and then discord.sh, and adds their lines, if any.
 #
@@ -87,6 +88,9 @@ print_rules() {
       printf '\nThe user'"'"'s standing rules are in %s (%s bytes, over the %s-byte limit for loading here). Read the whole file with the Read tool before any real work, and follow it for the whole session.\n' \
         "$rules" "$size" "$RULES_LIMIT"
     fi
+  elif [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then
+    # A cloud session: the rules file lives on the user's own computer.
+    printf '\nThis is a cloud session, so the user'"'"'s rules file (~/.claude/session-kit/rules.md on their own computer) isn'"'"'t here. Follow the project'"'"'s CLAUDE.md and what the user says in the conversation.\n'
   elif [ -z "$(find "$state_dir" -maxdepth 1 -type f -name '*.json' ! -name "$sid.json" 2>/dev/null | head -n 1)" ]; then
     # First run: no other session has saved a state file yet.
     printf '\nTip: no rules file yet. Standing rules kept in ~/.claude/session-kit/rules.md load into every session and subagent; the session-kit:start skill explains how to create one.\n'
@@ -145,6 +149,14 @@ describe_setup() {
     fi
   fi
   printf 'Workflow: %s%s · Autonomous: %s%s' "$w" "$g" "$a" "$c"
+}
+
+# print_main_chat: the boss-and-workers note. Printed on every source
+# (startup, clear, compact, resume, fork), so a summary of the chat never
+# drops it. The full rules are in skills/start/main-chat.md.
+print_main_chat() {
+  printf '\nBoss and workers: the user'"'"'s Claude Duet main chat may hand you work (a message sent by another Claude session, or one that says it comes from the main chat). Do it with your own subagents, decide instead of using AskUserQuestion, wait for the user'"'"'s own word on steps that need their yes, and report back to the sender. Read %s first.\n' \
+    "${CLAUDE_PLUGIN_ROOT:-the session-kit plugin folder}/skills/start/main-chat.md"
 }
 
 # print_hook <hook input> <script> [arguments...]: run another session-kit
@@ -212,6 +224,7 @@ main() {
       ;;
   esac
 
+  print_main_chat
   print_list "$input"
   print_rules "$state_dir" "$sid"
   print_hook "$raw" workflow-ignore.sh

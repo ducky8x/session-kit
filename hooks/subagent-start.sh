@@ -16,6 +16,7 @@ file_size() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
 context_text() {
   local rules="$HOME/.claude/session-kit/rules.md" size
   printf 'session-kit: you are a subagent. Don'"'"'t run the session-kit:start skill; the main agent already set up this session.\n'
+  printf 'If your task was handed over from the user'"'"'s main chat, report to the agent that started you, which reports back to the main chat. Don'"'"'t message the main chat or Discord yourself.\n'
   [ -f "$rules" ] && [ -r "$rules" ] || return 0
   size=$(file_size "$rules")
   [ -n "$size" ] || return 0
