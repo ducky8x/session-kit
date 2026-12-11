@@ -137,6 +137,15 @@ From your shell, `claude plugin install checklist-pane@session-kit` does the sam
 
 The pane is made for the desktop app. There it opens by itself when a session starts in a project that has a `.list.json`. In a terminal, `/checklist-pane` opens it when the window is wide enough and prints the list as text otherwise. The pane doesn't show the archive: done items from earlier days are listed only in `.list.md`. It needs Claude Code 2.1.334 or later. The file format and the tool's operations are in [plugins/checklist-pane/README.md](plugins/checklist-pane/README.md).
 
+## Learn plugin
+
+learn is a plugin in the same marketplace with two study skills. Each works on what the chat has been about, a file you attached, or a topic you name. Install it on its own with `/plugin install learn@session-kit`, or from your shell with `claude plugin install learn@session-kit`.
+
+- **`/learn:learn-visual`** draws one numbered diagram of the topic and walks you through it part by part.
+- **`/learn:learn-quiz`** asks a short multiple-choice quiz one question at a time and explains each answer.
+
+"show me" and "quiz me" work too. More in [plugins/learn/README.md](plugins/learn/README.md).
+
 ## Cloud agents
 
 The **Cloud** startup question decides whether worker agents can run in the cloud. It only matters in a multi-agent session: a single-agent session saves the answer but sends nothing to the cloud.
