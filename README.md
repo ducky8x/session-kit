@@ -143,6 +143,15 @@ Before 0.4.0 the pane was a separate plugin, checklist-pane, in this marketplace
 
 From your shell, `claude plugin uninstall checklist-pane@session-kit` does the same. In the desktop app, click + next to the prompt box, then Plugins, and remove checklist-pane. If you loaded it from a clone with `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`, remove that path too: the clone no longer has a `plugins/checklist-pane` folder.
 
+## Learn plugin
+
+learn is a plugin in the same marketplace with two study skills. Each works on what the chat has been about, a file you attached, or a topic you name. Install it on its own with `/plugin install learn@session-kit`, or from your shell with `claude plugin install learn@session-kit`.
+
+- **`/learn:learn-visual`** draws one numbered diagram of the topic and walks you through it part by part.
+- **`/learn:learn-quiz`** asks a short multiple-choice quiz one question at a time and explains each answer.
+
+"show me" and "quiz me" work too. More in [plugins/learn/README.md](plugins/learn/README.md).
+
 ## Cloud agents
 
 The **Cloud** startup question decides whether worker agents can run in the cloud. It only matters in a multi-agent session: a single-agent session saves the answer but sends nothing to the cloud.
