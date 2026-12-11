@@ -53,11 +53,12 @@ jobs:
       DISABLE_AUTOUPDATER: "1"
     steps:
       - uses: actions/checkout@v7
-      # The pane's tests run on the engine itself, so they need Claude Code.
-      # Pinned to the version the pane was tested with; tests/test-pane.sh
-      # skips anything older than 2.1.334.
+      # The pane's tests (tests/pane, code in hooks/pane) run on the engine
+      # itself, so they need Claude Code. Pinned to the version the pane was
+      # last tested with as part of session-kit; tests/test-pane.sh skips
+      # anything older than 2.1.334.
       - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code@2.1.335
+        run: npm install -g @anthropic-ai/claude-code@2.1.341
       - name: Show the Claude Code version
         run: claude --version
       - name: Run the pane tests

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Loaded } from '../types'
+import type { Loaded } from '../../types'
 import type { Operation } from './checklist'
 import {
   EditError,
@@ -24,11 +24,11 @@ const POLL_MS = 2500
 
 // Bump the tag when Loaded's fields change: a value an older version stored
 // outlives a reload, and the tag makes the new code read it as the initial.
-const loaded = atom({ plugin: 'checklist-pane', key: 'loaded' } as const, { kind: 'missing' } as Loaded, {
+const loaded = atom({ plugin: 'session-kit', key: 'loaded' } as const, { kind: 'missing' } as Loaded, {
   shape: 'loaded-4',
 })
-const isDoneOpen = atom({ plugin: 'checklist-pane', key: 'isDoneOpen' } as const, false)
-const etas = atom({ plugin: 'checklist-pane', key: 'etas' } as const, '')
+const isDoneOpen = atom({ plugin: 'session-kit', key: 'isDoneOpen' } as const, false)
+const etas = atom({ plugin: 'session-kit', key: 'etas' } as const, '')
 
 const TOOL_DESCRIPTION = [
   `Updates the project's task checklist, ${FILE_NAME} in the session's working directory, which the Checklist pane shows live. Use it instead of editing the file by hand.`,
@@ -167,23 +167,17 @@ const refreshEtas = async ($: $) => {
   }
 }
 
-// Another plugin may already own /checklist (session-kit's skill does). The
-// engine refuses the name then, so fall back to /checklist-pane, and if that
-// is refused too, go on without a command: the pane and the tool still load.
-const COMMANDS = ['checklist', 'checklist-pane'] as const
+// The checklist skill owns /checklist, so the pane's command is
+// /checklist-pane. If another plugin already has that name, the engine
+// refuses it; the pane and the tool still load, just without a command.
+const COMMAND = 'checklist-pane'
 
-const registerCommand = async ($: $): Promise<string | undefined> => {
-  for (const name of COMMANDS) {
-    try {
-      await $.command.register({ name, description: `Show the project checklist (${FILE_NAME}) in a pane` })
-
-      return name
-    } catch {
-      // Taken; try the next name.
-    }
+const registerCommand = async ($: $) => {
+  try {
+    await $.command.register({ name: COMMAND, description: `Show the project checklist (${FILE_NAME}) in a pane` })
+  } catch {
+    // Taken; go on without it.
   }
-
-  return undefined
 }
 
 const runCommand = async ($: $) => {
@@ -227,13 +221,11 @@ export const register: Register = on => {
     return next(e)
   })
 
-  for (const command of COMMANDS) {
-    on('command.run', { command }, runCommand).catch(() => ({
-      text: `The checklist couldn’t be shown. Check ${FILE_NAME} in the project folder.`,
-    }))
-  }
+  on('command.run', { command: COMMAND }, runCommand).catch(() => ({
+    text: `The checklist couldn’t be shown. Check ${FILE_NAME} in the project folder.`,
+  }))
 
-  on('tool.run', { tool: 'mcp__checklist-pane__checklist_update' }, async ($, e) => {
+  on('tool.run', { tool: 'mcp__session-kit__checklist_update' }, async ($, e) => {
     const operations = (e as { operations?: unknown }).operations
     if (!Array.isArray(operations)) {
       return { deny: '"operations" must be a list (it may be empty).' }

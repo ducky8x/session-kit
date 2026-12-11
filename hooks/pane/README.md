@@ -1,18 +1,8 @@
-# checklist-pane
+# Checklist pane
 
-A Claude Code plugin that shows a project's task checklist in a pane beside the chat. The list lives in `.list.json` in the session's working directory. The pane redraws within a few seconds of any change to that file. It reads and writes the same file as session-kit's checklist skill, which renders it to `.list.md`.
+The checklist pane is the part of session-kit that shows a project's task checklist beside the chat. The list lives in `.list.json` in the session's working directory, and the pane redraws within a few seconds of any change to that file. It reads and writes the same file as session-kit's checklist skill, which renders it to `.list.md`.
 
-## Install
-
-The plugin is in the session-kit marketplace. In a Claude Code session:
-
-```text
-/plugin install checklist-pane --marketplace ducky8x/session-kit
-```
-
-Answer `y` to add the marketplace, then pick a scope. If you've already added the marketplace, `/plugin install checklist-pane@session-kit` does the same. From your shell, run `claude plugin install checklist-pane@session-kit` after `claude plugin marketplace add ducky8x/session-kit`. In the desktop app, where `/plugin` doesn't run, click + next to the prompt box, then Plugins, add the `ducky8x/session-kit` marketplace, and add checklist-pane.
-
-It needs Claude Code 2.1.334 or later, and it's made for the desktop app, where the pane opens by itself.
+It comes with session-kit, so there's nothing else to install. It needs Claude Code 2.1.334 or later and is made for the desktop app, where the pane opens by itself. On an older Claude Code, the pane, its command and its tool don't load, and the rest of session-kit works as before.
 
 ## What it adds
 
@@ -24,8 +14,8 @@ It needs Claude Code 2.1.334 or later, and it's made for the desktop app, where 
 
   The table fits itself to the pane's width. From 110 columns it shows every column. From 80 to 109, the Where text moves to a muted line under the description, and the ETA goes under the progress bar. Below 80, the Status column keeps only the symbol, and the title, description and Where stack in one cell; the ETA stays under the bar.
 - **Weekly usage.** When the file has a `usage` block, a calendar of the usage week sits under the table: Sunday-to-Saturday columns, a row per week, and a cell per day in the file (other days stay blank). A past day shows its date, the points it used (`+16`) and the weekly percent at its end. Today's cell is outlined in the accent color, with a bar of the points used against the day's cap, red once past it. A planned day shows `budget +12, stop at 80%` in muted text. Under the grid: `Now 68% · resets Sat 10 PM`. Below 80 columns the calendar becomes a list, one line per day. Without `usage` there's no section.
-- **`/checklist`.** Opens the pane. When another plugin already has `/checklist` (session-kit's checklist skill does), the command is `/checklist-pane` instead; if that's taken too, the plugin loads without a command, and the pane and tool still work. Where no pane can be shown (a narrow terminal, or no app attached), it prints the list as text, with each ETA at the end of its item's line and each description on an indented line under it.
-- **The `checklist_update` tool** (`mcp__checklist-pane__checklist_update`). It changes the list so nobody has to edit the JSON by hand. It takes a list of operations:
+- **`/checklist-pane`.** Opens the pane. `/checklist` belongs to session-kit's checklist skill. If another plugin already has `/checklist-pane`, the pane loads without a command, and the pane and tool still work. Where no pane can be shown (a narrow terminal, or no app attached), it prints the list as text, with each ETA at the end of its item's line and each description on an indented line under it.
+- **The `checklist_update` tool** (`mcp__session-kit__checklist_update`). It changes the list so nobody has to edit the JSON by hand. It takes a list of operations:
   - `set`: change the item matched by `match` (its id, else its title, else a unique part of its title): `status`, `progress`, `eta`, `title`, `description`, `detail`, `id`.
   - `add`: a new item. `title` is required, `status` defaults to `queued`, and `description`, `detail`, `id`, `progress` and `eta` are optional.
   - `remove`: delete the matched item.
@@ -106,11 +96,13 @@ Items show in file order within each group. Queued items run in that order, and 
 
 ## Files
 
-- `hooks/register.tsx`: the hooks (session start, the command, the tool, the pane's drawing) and the file polling.
-- `hooks/checklist.ts`: parsing, edits and grouping, with no engine calls.
-- `hooks/eta.ts`: reading an `eta` the tool is given, and the text the pane shows for it.
-- `hooks/time.ts`: clock and ISO time formatting in local time.
-- `hooks/usage.ts`: the usage block: parsing, each day's points and budget, the calendar weeks and the `usage` edit.
-- `hooks/view.tsx`: the pane's layout: the table, its widths, the three width layouts and the usage calendar.
-- `types/index.d.ts`: the state the pane keeps.
-- `tests/checklist-pane.test.tsx`: run with `claude plugin test <this folder>`, or `bash tests/test-pane.sh` from the top of the session-kit repo, which also validates the plugin. Use Claude Code 2.1.334 or later; an older one doesn't know some of the events the pane uses.
+The pane is the hooks module that `hooks/hooks.json` lists under `modules`, beside session-kit's command hooks. Its files, from the top of the plugin:
+
+- `hooks/pane/register.tsx`: the hooks (session start, the command, the tool, the pane's drawing) and the file polling.
+- `hooks/pane/checklist.ts`: parsing, edits and grouping, with no engine calls.
+- `hooks/pane/eta.ts`: reading an `eta` the tool is given, and the text the pane shows for it.
+- `hooks/pane/time.ts`: clock and ISO time formatting in local time.
+- `hooks/pane/usage.ts`: the usage block: parsing, each day's points and budget, the calendar weeks and the `usage` edit.
+- `hooks/pane/view.tsx`: the pane's layout: the table, its widths, the three width layouts and the usage calendar.
+- `types/index.d.ts`: the state the pane keeps, named as `types` in `.claude-plugin/plugin.json`.
+- `tests/pane/checklist-pane.test.tsx`: run with `bash tests/test-pane.sh` from the top of the repo, which also validates the plugin. Use Claude Code 2.1.334 or later; an older one doesn't know some of the events the pane uses.

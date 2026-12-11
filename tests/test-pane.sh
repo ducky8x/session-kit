@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Tests for the checklist pane plugin, plugins/checklist-pane.
+# Tests for the checklist pane, the hooks module in hooks/pane.
 # Run with: bash tests/test-pane.sh
-# Runs the plugin's own tests with `claude plugin test`, then validates the
-# plugin. Needs Claude Code 2.1.334 or later; older versions don't know some
+# Runs the pane's tests in tests/pane with `claude plugin test`, then validates
+# the plugin. Needs Claude Code 2.1.334 or later; older versions don't know some
 # of the events the pane uses. Set CLAUDE_BIN to pick which claude runs them.
 # Without a claude, or with an older one, the tests are skipped. They run with
 # a throwaway HOME, so the real ~/.claude is never read or written.
@@ -10,7 +10,6 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-PANE="$ROOT/plugins/checklist-pane"
 CLAUDE=${CLAUDE_BIN:-claude}
 MIN_VERSION=2.1.334
 
@@ -48,12 +47,21 @@ trap 'rm -rf "$TMP_HOME"' EXIT
 
 run() { HOME="$TMP_HOME" CLAUDE_CONFIG_DIR="$TMP_HOME/.claude" "$CLAUDE" "$@"; }
 
+# `claude plugin test` runs every *.test.ts under the folder it's given, which
+# at the top of the repo would include the helper's bun tests. So the tests
+# run on a copy that holds only the plugin's manifest, hooks, types and the
+# pane's tests.
+STAGE="$TMP_HOME/session-kit"
+mkdir -p "$STAGE/tests" || exit 1
+cp -R "$ROOT/.claude-plugin" "$ROOT/hooks" "$ROOT/types" "$ROOT/tsconfig.json" "$STAGE/" || exit 1
+cp -R "$ROOT/tests/pane" "$STAGE/tests/" || exit 1
+
 echo "== claude plugin test (Claude Code $version)"
-run plugin test "$PANE"
+run plugin test "$STAGE"
 tested=$?
 
 echo "== claude plugin validate --strict"
-run plugin validate --strict "$PANE"
+run plugin validate --strict "$ROOT"
 validated=$?
 
 if [ "$tested" -ne 0 ] || [ "$validated" -ne 0 ]; then

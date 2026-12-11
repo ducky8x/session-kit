@@ -1,7 +1,7 @@
 // The weekly usage block: parsing, the day math and the `usage` edit. No
 // engine calls, like checklist.ts.
 
-import type { Usage, UsageDay } from '../types'
+import type { Usage, UsageDay } from '../../types'
 import { MONTHS, shortClock } from './time'
 
 type Json = Record<string, unknown>
