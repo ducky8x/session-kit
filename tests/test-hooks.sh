@@ -154,6 +154,31 @@ assert handler["command"] == '"${CLAUDE_PLUGIN_ROOT}/hooks/autonomous-guard.sh"'
 assert handler["timeout"] == 10
 PY
 then pass "hooks.json runs autonomous-guard.sh before wrap_up and start_session"; else fail "hooks.json runs autonomous-guard.sh before wrap_up and start_session"; fi
+if python3 - "$ROOT" <<'PY' 2>/dev/null
+import json, os, sys
+root = sys.argv[1]
+modules = json.load(open(os.path.join(root, "hooks/hooks.json")))["modules"]
+assert modules == ["./pane/register.tsx"], modules
+assert os.path.isfile(os.path.join(root, "hooks/pane/register.tsx"))
+types = json.load(open(os.path.join(root, ".claude-plugin/plugin.json")))["types"]
+assert os.path.isfile(os.path.join(root, types)), types
+PY
+then pass "the checklist pane's module and types are part of session-kit"; else fail "the checklist pane's module and types are part of session-kit"; fi
+if python3 - "$ROOT" <<'PY' 2>/dev/null
+import json, os, sys
+root = sys.argv[1]
+plugins = json.load(open(os.path.join(root, ".claude-plugin/marketplace.json")))["plugins"]
+names = [p["name"] for p in plugins]
+assert "checklist-pane" not in names, names
+assert len(names) == len(set(names)), names
+kit = [p for p in plugins if p["name"] == "session-kit"]
+assert len(kit) == 1 and kit[0]["source"] == "./", kit
+assert "checklist pane" in kit[0]["description"].lower(), kit[0]["description"]
+for p in plugins:
+    if isinstance(p["source"], str) and p["source"].startswith("./"):
+        assert os.path.isfile(os.path.join(root, p["source"], ".claude-plugin/plugin.json")), p["source"]
+PY
+then pass "the marketplace lists session-kit with its checklist pane and no separate checklist-pane"; else fail "the marketplace lists session-kit with its checklist pane and no separate checklist-pane"; fi
 
 echo "== session-start: startup and clear"
 new_home startup
