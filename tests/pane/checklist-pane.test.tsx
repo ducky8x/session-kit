@@ -70,7 +70,7 @@ const PANE = {
 } as const
 
 const RUN = {
-  command: 'checklist',
+  command: 'checklist-pane',
   args: '',
   origin: { kind: 'composer' },
   presentation: { isFullscreen: false, columns: 100 },
@@ -365,7 +365,7 @@ describe('pane', () => {
 })
 
 describe('command', () => {
-  test('/checklist opens the pane', async ($, on) => {
+  test('/checklist-pane opens the pane', async ($, on) => {
     world(on, { [FILE]: JSON.stringify(FIXTURE) })
     await start($)
 
@@ -373,7 +373,7 @@ describe('command', () => {
     expect(ran).toMatchObject({ text: 'Checklist pane opened.' })
   })
 
-  test('/checklist answers in text where no pane can be placed', async ($, on) => {
+  test('/checklist-pane answers in text where no pane can be placed', async ($, on) => {
     world(on, { [FILE]: JSON.stringify(FIXTURE) }, false)
     await start($)
 
@@ -689,7 +689,7 @@ describe('weekly usage', () => {
     expect(ran.text).toBe('Checklist pane opened.')
   })
 
-  test('/checklist text includes the usage days', async ($, on) => {
+  test('/checklist-pane text includes the usage days', async ($, on) => {
     world(on, { [FILE]: JSON.stringify(WITH_USAGE) }, false)
     await start($)
 
@@ -700,27 +700,23 @@ describe('weekly usage', () => {
   })
 })
 
-describe('loading beside another /checklist', () => {
-  test('a refused /checklist falls back to /checklist-pane, and the tool and pane still load', async ($, on) => {
-    const { state } = world(on, { [FILE]: JSON.stringify(FIXTURE) }, true, ['checklist'])
+describe('the command name', () => {
+  test('the pane takes /checklist-pane and leaves /checklist to the checklist skill', async ($, on) => {
+    const { state } = world(on, { [FILE]: JSON.stringify(FIXTURE) })
     await start($)
 
     expect(state.commands).toEqual(['checklist-pane'])
     expect(state.tools).toEqual(['checklist_update'])
-
-    const ran = await $.command.run({ ...RUN, command: 'checklist-pane' })
-    expect(ran).toMatchObject({ text: 'Checklist pane opened.' })
-
-    const edited = await $.tool.call({ tool: TOOL, operations: [{ op: 'summary', label: 'main', value: 'fff0000' }] })
-    expect(edited.isError).toBeUndefined()
   })
 
-  test('with both names taken it loads without a command', async ($, on) => {
-    const { state } = world(on, { [FILE]: JSON.stringify(FIXTURE) }, true, ['checklist', 'checklist-pane'])
+  test('with /checklist-pane taken it loads without a command, and the tool and pane still work', async ($, on) => {
+    const { state } = world(on, { [FILE]: JSON.stringify(FIXTURE) }, true, ['checklist-pane'])
     await start($)
 
     expect(state.commands).toEqual([])
     expect(state.tools).toEqual(['checklist_update'])
+    const edited = await $.tool.call({ tool: TOOL, operations: [{ op: 'summary', label: 'main', value: 'fff0000' }] })
+    expect(edited.isError).toBeUndefined()
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
     expect(await texts(ui)).toContain('Demo')
     await ui.unmount()
