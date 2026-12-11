@@ -1,0 +1,13 @@
+{
+  "name": "learn",
+  "version": "0.1.0",
+  "description": "Visual walkthroughs and live quizzes for studying the topic under discussion",
+  "author": {
+    "name": "ducky8x",
+    "url": "https://github.com/ducky8x"
+  },
+  "homepage": "https://github.com/ducky8x/session-kit/tree/main/plugins/learn",
+  "repository": "https://github.com/ducky8x/session-kit",
+  "license": "MIT",
+  "keywords": ["learning", "study", "quiz", "visual", "education"]
+}
