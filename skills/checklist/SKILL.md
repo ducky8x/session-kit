@@ -7,7 +7,7 @@ description: Keep the project's task queue and status checklist in .list.json at
 
 This skill keeps the session's task queue and its status checklist together, in two files at the top of the project: what's done, what's running and how far along it is, what starts next, and what waits on the user.
 
-- `.list.json` is the source of truth. You update it after every change, start queued work from it, and answer status questions from it. The checklist-pane plugin, from the same marketplace as session-kit, shows it live in a pane beside the chat.
+- `.list.json` is the source of truth. You update it after every change, start queued work from it, and answer status questions from it. session-kit's checklist pane shows it live beside the chat (`/checklist-pane` opens it).
 - `.list.md` is the same list rendered for people to read, generated from the JSON by this skill's renderer.
 
 ## The files
@@ -96,7 +96,7 @@ This skill keeps the session's task queue and its status checklist together, in 
   - `now`: today's local day and the weekly percent used so far.
   - `days`: one entry per day of the usage week. `start` and `end` are the weekly percent when the day began and when it ended (now, for today), so the day used `end - start` points. `cap` is the weekly percent to stop at that day. A future day has only `cap` and `planned: true`; its budget is its cap minus where the day before stops (that day's cap, or its end once it has one). `note` is a few words, such as `resets 10 PM`.
 
-When the session has a `checklist_update` tool (the checklist-pane plugin provides it, as `mcp__checklist-pane__checklist_update`), you may use it instead of editing `.list.json` by hand. It writes the same file and keeps the keys it doesn't change, `archive` included. Marking an item done through it sets `progress` to 100 and `doneAt` to the time of the write, and clears `eta`. Its `set` and `add` operations take `eta` as an ISO time, a text, or a duration from now (`45m`, `2h`, `1h30m`, `2d`), which it stores as an ISO time; `null` or an empty text clears it. Its `usage` operation sets the `usage` block: `day` with `start`, `end`, `cap`, `note` or `planned`, plus `now` and `resets`. Regenerate `.list.md` after it as after any other write.
+When the session has a `checklist_update` tool (session-kit's checklist pane provides it, as `mcp__session-kit__checklist_update`), you may use it instead of editing `.list.json` by hand. It writes the same file and keeps the keys it doesn't change, `archive` included. Marking an item done through it sets `progress` to 100 and `doneAt` to the time of the write, and clears `eta`. Its `set` and `add` operations take `eta` as an ISO time, a text, or a duration from now (`45m`, `2h`, `1h30m`, `2d`), which it stores as an ISO time; `null` or an empty text clears it. Its `usage` operation sets the `usage` block: `day` with `start`, `end`, `cap`, `note` or `planned`, plus `now` and `resets`. Regenerate `.list.md` after it as after any other write.
 
 ## The view: `.list.md`
 

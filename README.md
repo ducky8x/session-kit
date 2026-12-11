@@ -24,7 +24,7 @@ From a local clone, add the clone's folder as the marketplace. Run this from the
 
 A marketplace added from a local folder reads the plugin's files in place, so edits in the clone apply at the next session start or after `/reload-plugins`.
 
-The same marketplace has a second plugin, checklist-pane, which shows the task list in a pane beside the chat. It installs on its own; see [Checklist pane](#checklist-pane).
+session-kit also shows the task list in a pane beside the chat; see [Checklist pane](#checklist-pane). If you installed the separate checklist-pane plugin before 0.4.0, [uninstall it](#if-you-installed-checklist-pane-on-its-own) after you update.
 
 The setup questions come from a SessionStart hook, so after you install they first appear in your next new session or after `/clear`.
 
@@ -123,19 +123,25 @@ To make sure cloud sessions in a project get the boss-and-workers rules either w
 
 ## Checklist pane
 
-checklist-pane is a second plugin in the session-kit marketplace. It shows the task list's `.list.json` in a pane beside the chat and redraws within a few seconds of any change to the file. Install it on its own, in a Claude Code session:
-
-```text
-/plugin install checklist-pane@session-kit
-```
-
-From your shell, `claude plugin install checklist-pane@session-kit` does the same. In the desktop app, where `/plugin` doesn't run, click + next to the prompt box, then Plugins, add the `ducky8x/session-kit` marketplace if it isn't there yet, and add checklist-pane.
+session-kit shows the task list's `.list.json` in a pane beside the chat and redraws it within a few seconds of any change to the file. The pane comes with the plugin; there's nothing else to install.
 
 - **The pane**: one table, split into in progress, queued, waiting on you and done, with each item's description, where it runs or what it waits for, a progress bar, and its ETA with the time left. An ETA that has passed reads `late`. Done is folded until you open it. When the file has a `usage` block, a calendar of the usage week sits under the table.
-- **`/checklist-pane`** opens the pane. session-kit's checklist skill keeps `/checklist`, so with both plugins installed the pane's command is `/checklist-pane`. Without session-kit, the pane takes `/checklist`.
-- **A `checklist_update` tool** that Claude uses to change the list instead of editing the JSON by hand. It writes the same file the checklist skill reads: it keeps the `archive`, and it records `doneAt` when it marks an item done. Claude still regenerates `.list.md` after it.
+- **`/checklist-pane`** opens the pane. `/checklist` stays the checklist skill's command.
+- **A `checklist_update` tool** (`mcp__session-kit__checklist_update`) that Claude uses to change the list instead of editing the JSON by hand. It writes the same file the checklist skill reads: it keeps the `archive`, and it records `doneAt` when it marks an item done. Claude still regenerates `.list.md` after it.
 
-The pane is made for the desktop app. There it opens by itself when a session starts in a project that has a `.list.json`. In a terminal, `/checklist-pane` opens it when the window is wide enough and prints the list as text otherwise. The pane doesn't show the archive: done items from earlier days are listed only in `.list.md`. It needs Claude Code 2.1.334 or later. The file format and the tool's operations are in [plugins/checklist-pane/README.md](plugins/checklist-pane/README.md).
+The pane is made for the desktop app. There it opens by itself when a session starts in a project that has a `.list.json`. In a terminal, `/checklist-pane` opens it when the window is wide enough and prints the list as text otherwise. The pane doesn't show the archive: done items from earlier days are listed only in `.list.md`.
+
+The pane needs Claude Code 2.1.334 or later. On an older version, the pane, `/checklist-pane` and the tool don't load, and the rest of session-kit works as before. The file format and the tool's operations are in [hooks/pane/README.md](hooks/pane/README.md).
+
+### If you installed checklist-pane on its own
+
+Before 0.4.0 the pane was a separate plugin, checklist-pane, in this marketplace. Update session-kit to 0.4.0 or later, then uninstall checklist-pane so you don't get two panes and two update tools:
+
+```text
+/plugin uninstall checklist-pane@session-kit
+```
+
+From your shell, `claude plugin uninstall checklist-pane@session-kit` does the same. In the desktop app, click + next to the prompt box, then Plugins, and remove checklist-pane. If you loaded it from a clone with `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`, remove that path too: the clone no longer has a `plugins/checklist-pane` folder.
 
 ## Cloud agents
 
@@ -240,7 +246,7 @@ Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`
 - git, for [keeping workflow files out of git](#keeping-workflow-files-out-of-git). Without it, that check does nothing.
 - Node, for the [task list](#task-list)'s rendered `.list.md`. Without it, Claude keeps `.list.json` current and skips the rendered file.
 - Keep-awake in autonomous mode uses `caffeinate`, so it only works on macOS. On other systems autonomous mode runs without it and says so.
-- Claude Code 2.1.334 or later for the [checklist pane](#checklist-pane).
+- Claude Code 2.1.334 or later for the [checklist pane](#checklist-pane). The rest of session-kit doesn't need it.
 
 ## Running the tests
 
@@ -252,7 +258,7 @@ bash tests/test-pane.sh
 
 The first file tests the hooks, the second the task list renderer; it needs Node and skips its tests without it. The tests run each hook with a temporary `HOME`, so they never touch your real `~/.claude`. Git in the tests reads only that `HOME`'s config and skips the system config, so your git settings and global ignore file aren't touched either. The tests use python3 to check the JSON that the subagent hook and the autonomous-mode guard print, and git to set up test repos.
 
-The third file runs the checklist pane's own tests with `claude plugin test` and validates the plugin. It needs Claude Code 2.1.334 or later and skips with a note when `claude` is missing or older; set `CLAUDE_BIN` to the path of a newer `claude` to use that one. It also runs with a temporary `HOME`.
+The third file runs the checklist pane's tests in `tests/pane` with `claude plugin test` and validates the plugin. `claude plugin test` runs every test file under the folder it's given, so the script runs it on a copy of the plugin without the helper's bun tests. It needs Claude Code 2.1.334 or later and skips with a note when `claude` is missing or older; set `CLAUDE_BIN` to the path of a newer `claude` to use that one. It also runs with a temporary `HOME`.
 
 ## If you already have your own versions
 
