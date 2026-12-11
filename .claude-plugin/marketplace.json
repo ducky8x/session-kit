@@ -17,6 +17,12 @@
       "source": "./plugins/checklist-pane",
       "description": "Shows the project's .list.json task checklist in a pane beside the chat, with a weekly usage calendar and a tool that updates the list. Made for the desktop app; pairs with session-kit's checklist skill.",
       "category": "productivity"
+    },
+    {
+      "name": "learn",
+      "source": "./plugins/learn",
+      "description": "Two study skills: learn-visual draws a numbered diagram of the topic and walks you through it, and learn-quiz runs a short multiple-choice quiz one question at a time with feedback after each answer.",
+      "category": "education"
     }
   ]
 }
