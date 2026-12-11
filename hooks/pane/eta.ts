@@ -2,7 +2,7 @@
 // time with an offset, or a short text for an item that can't have a clock
 // time yet, such as `2 h after your OK`. No engine calls here.
 
-import type { Item } from '../types'
+import type { Item } from '../../types'
 import { MONTHS, formatClock, isoLocal, shortClock } from './time'
 import { WEEKDAYS } from './usage'
 

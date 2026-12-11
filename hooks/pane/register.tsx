@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Loaded } from '../types'
+import type { Loaded } from '../../types'
 import type { Operation } from './checklist'
 import {
   EditError,
@@ -24,11 +24,11 @@ const POLL_MS = 2500
 
 // Bump the tag when Loaded's fields change: a value an older version stored
 // outlives a reload, and the tag makes the new code read it as the initial.
-const loaded = atom({ plugin: 'checklist-pane', key: 'loaded' } as const, { kind: 'missing' } as Loaded, {
+const loaded = atom({ plugin: 'session-kit', key: 'loaded' } as const, { kind: 'missing' } as Loaded, {
   shape: 'loaded-4',
 })
-const isDoneOpen = atom({ plugin: 'checklist-pane', key: 'isDoneOpen' } as const, false)
-const etas = atom({ plugin: 'checklist-pane', key: 'etas' } as const, '')
+const isDoneOpen = atom({ plugin: 'session-kit', key: 'isDoneOpen' } as const, false)
+const etas = atom({ plugin: 'session-kit', key: 'etas' } as const, '')
 
 const TOOL_DESCRIPTION = [
   `Updates the project's task checklist, ${FILE_NAME} in the session's working directory, which the Checklist pane shows live. Use it instead of editing the file by hand.`,
@@ -233,7 +233,7 @@ export const register: Register = on => {
     }))
   }
 
-  on('tool.run', { tool: 'mcp__checklist-pane__checklist_update' }, async ($, e) => {
+  on('tool.run', { tool: 'mcp__session-kit__checklist_update' }, async ($, e) => {
     const operations = (e as { operations?: unknown }).operations
     if (!Array.isArray(operations)) {
       return { deny: '"operations" must be a list (it may be empty).' }

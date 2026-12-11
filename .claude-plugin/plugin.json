@@ -20,6 +20,7 @@
     "discord"
   ],
   "icon": "./.claude-plugin/icon.png",
+  "types": "./types/index.d.ts",
   "documentationUrl": "https://github.com/ducky8x/session-kit#readme",
   "supportUrl": "https://github.com/ducky8x/session-kit/issues"
 }

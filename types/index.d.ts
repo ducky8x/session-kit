@@ -53,7 +53,7 @@ export type Loaded =
 
 declare module 'claude-code' {
   interface PluginState {
-    'checklist-pane': {
+    'session-kit': {
       loaded: Shaped<Loaded>
       isDoneOpen: boolean
       /** The open items' ETAs as last shown, so the pane redraws when one's text changes. */

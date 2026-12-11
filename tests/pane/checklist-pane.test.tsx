@@ -2,13 +2,13 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { STATUS_SYMBOL, applyOperations, formatClock, formatUpdated, isoLocal, parseChecklist } from '../hooks/checklist'
-import { etaLine, parseEta, showEta } from '../hooks/eta'
-import { calendarWeeks, normalizeUsage, usageDays } from '../hooks/usage'
+import { STATUS_SYMBOL, applyOperations, formatClock, formatUpdated, isoLocal, parseChecklist } from '../../hooks/pane/checklist'
+import { etaLine, parseEta, showEta } from '../../hooks/pane/eta'
+import { calendarWeeks, normalizeUsage, usageDays } from '../../hooks/pane/usage'
 
 const ROOT = '/work/demo'
 const FILE = `${ROOT}/.list.json`
-const TOOL = 'mcp__checklist-pane__checklist_update'
+const TOOL = 'mcp__session-kit__checklist_update'
 // 2026-11-30 17:20 in the machine's own zone, so the tests hold in any zone.
 const NOW = new Date(2026, 10, 30, 17, 20).getTime()
 
@@ -56,7 +56,7 @@ const WIDE = 120
 const NARROW = 60
 
 const PANE = {
-  plugin: 'checklist-pane',
+  plugin: 'session-kit',
   component: 'Pane',
   requestId: 'checklist',
   props: {

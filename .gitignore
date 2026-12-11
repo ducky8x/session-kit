@@ -4,4 +4,5 @@ AGENTS.md
 .notes/
 .DS_Store
 .task/
+/.claude-plugin/types/
 plugins/*/.claude-plugin/types/
