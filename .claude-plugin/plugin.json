@@ -1,7 +1,7 @@
 {
   "name": "session-kit",
-  "version": "0.3.4",
-  "description": "Sets up each Claude Code session: single-agent or multi-agent, autonomous mode, standing rules for every session and subagent, per-project context files, task specs you approve before building, and an optional Discord channel per session on macOS.",
+  "version": "0.4.0",
+  "description": "Sets up each Claude Code session: single-agent or multi-agent, autonomous mode, standing rules for every session and subagent, per-project context files, task specs you approve before building, a task list shown in a checklist pane beside the chat, and an optional Discord channel per session on macOS.",
   "author": {
     "name": "ducky8x",
     "url": "https://github.com/ducky8x"
@@ -17,6 +17,9 @@
     "rules",
     "project-context",
     "specs",
+    "checklist",
+    "task-list",
+    "pane",
     "discord"
   ],
   "icon": "./.claude-plugin/icon.png",
