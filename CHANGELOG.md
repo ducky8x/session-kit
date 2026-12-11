@@ -6,6 +6,13 @@
 - The checklist skill names checklist-pane as the plugin that provides the `checklist_update` tool, and documents an optional `description` for each item, which the pane shows and `.list.md` leaves out.
 - Every open item on the task list gets an ETA: a time for one in progress or queued, or a text such as "2 h after your OK" for one waiting on you. It's an optional `eta` in `.list.json`, so older files still work. `.list.md` shows it in a last column, and "checklist me" and the Discord posts include it. The checklist skill says how Claude estimates it, rounds it, and moves one that has passed.
 
+## learn 0.1.0 - 2026-12-10
+
+The first release of learn, a plugin of its own in the session-kit marketplace. Install it with `/plugin install learn@session-kit`.
+
+- `learn-visual` draws one numbered diagram of the topic under discussion and walks through it part by part, then names the spots people usually get wrong and asks a question that uses the diagram.
+- `learn-quiz` asks a short multiple-choice quiz, 5 to 8 questions by default, one at a time, and explains each answer before the next question. It ends with the score and what to review.
+
 ## 0.3.4 - 2026-12-07
 
 - Boss and workers: every session now starts knowing that the Claude Duet main chat may hand it work. The session-start hook prints a short note on every start, `/clear`, summary, resume and fork, and the full rules are in `skills/start/main-chat.md`. Handed-over work is treated as your request relayed by a colleague, done with subagents (even in a single-agent session), never held up by `AskUserQuestion`, and reported back to the sending session, in Discord and as the session's last message. Steps that need your own yes still wait for your own word. A new session whose first message is a hand-over skips the start questions and runs multi-agent, with autonomous mode on for that task.
