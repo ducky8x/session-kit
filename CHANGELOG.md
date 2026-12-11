@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-10
 
-- The marketplace has a second plugin, checklist-pane, which shows the task list in a pane beside the chat. Install it with `/plugin install checklist-pane@session-kit`. See the checklist-pane 0.3.0 entry below and the README's Checklist pane section.
-- The checklist skill names checklist-pane as the plugin that provides the `checklist_update` tool, and documents an optional `description` for each item, which the pane shows and `.list.md` leaves out.
+- The checklist pane is now part of session-kit, and the separate checklist-pane plugin is gone from the marketplace. Updating session-kit brings the pane, its weekly usage calendar, its command and the `checklist_update` tool, which is now `mcp__session-kit__checklist_update`. If you installed checklist-pane on its own, uninstall it after you update (`/plugin uninstall checklist-pane@session-kit`), or you get two panes and two tools. The pane needs Claude Code 2.1.334 or later; on an older version, the rest of session-kit works as before.
+- `/checklist-pane` opens the pane, or prints the list as text where no pane can be shown. `/checklist` stays the checklist skill's command. In the desktop app, the pane opens by itself when a session starts in a project that has a `.list.json`.
+- A pane beside the chat shows `.list.json` as one table, split into in progress, queued, waiting on you and done, with each item's description, where it runs or what it waits for, and a progress bar. It redraws within a few seconds of a change to the file and fits its columns to the pane's width.
+- When the file has a `usage` block, a calendar of the usage week sits under the table.
+- A `checklist_update` tool changes the list without hand-editing the JSON: it sets, adds and removes items, sets summary values and updates the usage block. It records `doneAt` when it marks an item done and keeps the `archive`, so session-kit's renderer files each done item under the right day.
+- Each open item can have an ETA, shown beside its progress with the time left (`10:45 AM`, `in 40 min`), which stays current while the pane is open. Once the time has passed, it reads `late`. `checklist_update` takes `eta` as an ISO time, a duration from now such as `1h30m`, or a short text, and clears it when the item is done.
+- The checklist skill names session-kit's pane as the source of the `checklist_update` tool, and documents an optional `description` for each item, which the pane shows and `.list.md` leaves out.
 - Every open item on the task list gets an ETA: a time for one in progress or queued, or a text such as "2 h after your OK" for one waiting on you. It's an optional `eta` in `.list.json`, so older files still work. `.list.md` shows it in a last column, and "checklist me" and the Discord posts include it. The checklist skill says how Claude estimates it, rounds it, and moves one that has passed.
 
 ## 0.3.4 - 2026-12-07
@@ -12,17 +17,6 @@
 - Subagents are told to report handed-over work to the agent that started them, not to the main chat.
 - In a cloud session with no rules file, the session-start hook says the rules file lives on your own computer instead of suggesting you create one. `/session-kit:start` can add a boss-and-workers block to a project's `CLAUDE.md`, so cloud sessions in that project get it even without the plugin.
 - The brainstorm skill's go-ahead question has a third answer, **Read it first**, for when you want time with the spec before deciding. The spec stays waiting for your go, the task list marks it as waiting on you ("reading the spec"), and no wake-up or heartbeat starts it.
-
-## checklist-pane 0.3.0 - Unreleased
-
-The first release of checklist-pane, a plugin of its own in the session-kit marketplace.
-
-- A pane beside the chat shows `.list.json` as one table, split into in progress, queued, waiting on you and done, with each item's description, where it runs or what it waits for, and a progress bar. It redraws within a few seconds of a change to the file and fits its columns to the pane's width.
-- When the file has a `usage` block, a calendar of the usage week sits under the table.
-- `/checklist-pane` opens the pane, or prints the list as text where no pane can be shown. session-kit's checklist skill keeps `/checklist`; without session-kit, the pane takes `/checklist`.
-- A `checklist_update` tool changes the list without hand-editing the JSON: it sets, adds and removes items, sets summary values and updates the usage block. It records `doneAt` when it marks an item done and keeps the `archive`, so session-kit's renderer files each done item under the right day.
-- Each open item can have an ETA, shown beside its progress with the time left (`10:45 AM`, `in 40 min`), which stays current while the pane is open. Once the time has passed, it reads `late`. `checklist_update` takes `eta` as an ISO time, a duration from now such as `1h30m`, or a short text, and clears it when the item is done.
-- In the desktop app, the pane opens by itself when a session starts in a project that has a `.list.json`. It needs Claude Code 2.1.334 or later.
 
 ## 0.3.3 - 2026-12-01
 
