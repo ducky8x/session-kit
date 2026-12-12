@@ -1,11 +1,11 @@
 ---
 name: start
-description: Set up how this session runs, single-agent or multi-agent, how many worker agents a multi-agent session runs at once, autonomous or not, cloud agents or not, and how far into the usage limits it may work, save the choice, then work that way. It also covers work handed over from the user's Claude Duet main chat (boss and workers). The session-kit SessionStart hook asks for it at the start of every new session. Also use mid-session when the user types /start or asks to switch ("go multi-agent", "switch to single-agent", "cap agents at 3", "turn autonomous on for the session", "turn cloud agents on"), or asks to create a rules file for session-kit, or to add the boss-and-workers setup to a project.
+description: Set up how this session runs, single-agent or multi-agent, how many worker agents a multi-agent session runs at once, whether they pick their model and effort by task, autonomous or not, cloud agents or not, and how far into the usage limits it may work, save the choice, then work that way. It also covers work handed over from the user's Claude Duet main chat (boss and workers). The session-kit SessionStart hook asks for it at the start of every new session. Also use mid-session when the user types /start or asks to switch ("go multi-agent", "switch to single-agent", "cap agents at 3", "adaptive agents on", "turn autonomous on for the session", "turn cloud agents on"), or asks to create a rules file for session-kit, or to add the boss-and-workers setup to a project.
 ---
 
 # Start
 
-This skill sets up the session: the workflow (single-agent or multi-agent), how many worker agents a multi-agent session runs at once, whether it runs autonomously, whether worker tasks may run as cloud agents, and how much of the usage limits the session may spend. It saves them in a state file, so the setup survives a summary of the chat (compaction) and a resume.
+This skill sets up the session: the workflow (single-agent or multi-agent), how many worker agents a multi-agent session runs at once, whether they pick their model and effort by task, whether it runs autonomously, whether worker tasks may run as cloud agents, and how much of the usage limits the session may spend. It saves them in a state file, so the setup survives a summary of the chat (compaction) and a resume.
 
 ## State file
 
@@ -17,6 +17,7 @@ The file holds one JSON object. A missing field means not set.
 {
   "workflow": "multi",
   "agentCap": 4,
+  "agentModels": "adaptive",
   "autonomous": { "on": true, "scope": "session" },
   "cloud": { "on": true, "remote": "unknown" },
   "usage": { "fiveHour": 98, "weekly": "daily", "weeklyTotal": 98, "remindAt": [80, 90] },
@@ -26,7 +27,8 @@ The file holds one JSON object. A missing field means not set.
 
 - `workflow` is `"single"` or `"multi"`. This skill owns it.
 - `agentCap` is the Agents answer: the most worker agents a multi-agent session runs at once, as a whole number, or `null` for no cap. This skill owns it. A single-agent session doesn't write it, and a switch to single-agent leaves it in place for a switch back.
-- `autonomous` belongs to the `session-kit:autonomous-mode` skill, which adds the scope, the task and the ids of its background jobs. When you change `workflow`, `agentCap` or `cloud`, keep the other fields as they are.
+- `agentModels` is the Agent model answer: `"adaptive"` or `"inherit"`. This skill owns it. `"adaptive"` means the coordinator sets the model and effort of each worker agent by the task's difficulty (see "Multi-agent"). `"inherit"` means every worker agent runs on the session's model and effort. A single-agent session doesn't write it, and a switch to single-agent leaves it in place for a switch back. A multi-agent state file without the field, from an older session, means `"inherit"`.
+- `autonomous` belongs to the `session-kit:autonomous-mode` skill, which adds the scope, the task and the ids of its background jobs. When you change `workflow`, `agentCap`, `agentModels` or `cloud`, keep the other fields as they are.
 - `cloud` is the Cloud answer. Yes writes `{ "on": true, "remote": "unknown" }` and No writes `{ "on": false }`. This skill owns `cloud.on`. `remote` says whether cloud subagents really run in the cloud in this session: `"unknown"` until the first cloud task reports back, then `"available"` or `"unavailable"`, set as `cloud.md` in this skill's folder describes.
 
 - `usage` is the Usage answer (see "Usage limits"). This skill owns it. `fiveHour` is the percent of the 5-hour window to stop at, or `null` for no stop. `weekly` is `"daily"` (a daily share of `weeklyTotal`), `"flat"` (stop at `weeklyTotal` percent) or `"none"`. `remindAt` lists the percents at which to remind the user. The autonomous-mode skill may add `reminded`, the reminders already sent for each window.
@@ -46,14 +48,14 @@ If the write is refused or fails, carry on, and say in one line that the setup w
 
 Ask at the start of a new session, before acting on the user's first message. Skip the questions when:
 
-- the first message already says how to run (for example "multi-agent, autonomous, cloud: ..." or "single-agent, no cloud: ..."). Use that, and ask only what it leaves open. "cloud" answers the Cloud question Yes, and "no cloud" answers it No. A cap such as "cap 3", "4 agents" or "no agent cap" answers the Agents question;
-- you are a subagent, or the session is non-interactive (print mode, `-p`). Don't ask anything and don't write `cloud` or `agentCap`; work single-agent unless the request says otherwise;
+- the first message already says how to run (for example "multi-agent, autonomous, cloud: ..." or "single-agent, no cloud: ..."). Use that, and ask only what it leaves open. "cloud" answers the Cloud question Yes, and "no cloud" answers it No. A cap such as "cap 3", "4 agents" or "no agent cap" answers the Agents question. "Adaptive agents" answers the Agent model question Adaptive, and "same model agents" or "agents on this model" answers it Same as this session;
+- you are a subagent, or the session is non-interactive (print mode, `-p`). Don't ask anything and don't write `cloud`, `agentCap` or `agentModels`; work single-agent unless the request says otherwise;
 - the hook restored a setup after a resume or a summary of the chat (`Session setup (restored): ...`), or the conversation already settled it;
-- the first message is work handed over from the main chat: it's marked as sent by another Claude session, or says it comes from the main chat, Claude Duet or the boss (see "Work from the main chat"). Nobody is at the keyboard to answer. Use what the message says about the setup, and for the rest: **Multi-agent**, **Agents: 4**, **Cloud: No** and the default Usage. Turn autonomous mode on for that task only, by invoking `session-kit:autonomous-mode` with the task, unless the message says otherwise. Don't ask about Discord, and write nothing for it, so the next session at the keyboard asks.
+- the first message is work handed over from the main chat: it's marked as sent by another Claude session, or says it comes from the main chat, Claude Duet or the boss (see "Work from the main chat"). Nobody is at the keyboard to answer. Use what the message says about the setup, and for the rest: **Multi-agent**, **Agents: 4**, **Agent model: Adaptive**, **Cloud: No** and the default Usage. Turn autonomous mode on for that task only, by invoking `session-kit:autonomous-mode` with the task, unless the message says otherwise. Don't ask about Discord, and write nothing for it, so the next session at the keyboard asks.
 
 ## How to ask
 
-Make one `AskUserQuestion` call with four questions: Workflow, Autonomous, Cloud and Usage. One call holds at most four questions, so once it's answered, make a second call for the rest: Agents when the Workflow answer was Multi-agent, and Discord when it hasn't been offered yet (see "Discord offer"). When neither applies, skip the second call. Don't mark any option "(Recommended)": this is the user's choice.
+Make one `AskUserQuestion` call with four questions: Workflow, Autonomous, Cloud and Usage. One call holds at most four questions, so once it's answered, make a second call for the rest: Agents and Agent model when the Workflow answer was Multi-agent, and Discord when it hasn't been offered yet (see "Discord offer"). That makes at most three questions. When none applies, skip the second call. Don't mark any option "(Recommended)": this is the user's choice.
 
 1. Question "Which workflow should this session run on?", header "Workflow":
    - **Single-agent**: "One agent does all the work itself."
@@ -77,14 +79,17 @@ Make one `AskUserQuestion` call with four questions: Workflow, Autonomous, Cloud
    - **No cap**: "Run as many at once as the work splits into."
 
    A typed answer (through Other) gives any whole number, for example "3".
-6. Only when the session-start hook printed `Discord: not offered yet.`, in the second call: question "Set up Discord now?", header "Discord". Mark neither option as the default:
+6. Only when the Workflow answer was Multi-agent, in the second call, next to Agents: question "How should worker agents pick their model and effort?", header "Agent model". The first option is the default:
+   - **Adaptive (Default)**: "Opus for anything involving UI and for hard work, Sonnet for easy and moderate fixes; effort matched to each task's difficulty."
+   - **Same as this session**: "Every worker agent runs on this session's model and effort."
+7. Only when the session-start hook printed `Discord: not offered yet.`, in the second call: question "Set up Discord now?", header "Discord". Mark neither option as the default:
    - **Yes**: "Set up a private Discord server where each session gets a channel for its updates and your replies. Runs after these questions."
    - **No**: "Don't set it up. You can turn it on later with /discord on."
 
 Then, in the same turn:
 
-1. Write the state file: `workflow`; in a multi-agent session, `agentCap` from the Agents answer (`4`, `2`, `6`, the typed number, or `null` for No cap); `"autonomous": { "on": false }` if the Autonomous answer was No; `usage` from the Usage answer (the default is `{ "fiveHour": 98, "weekly": "daily", "weeklyTotal": 98, "remindAt": [80, 90] }`, "whole week" sets `"weekly": "flat"`, "No stop" sets `"fiveHour": null, "weekly": "none"`); and `cloud`, which is `{ "on": true, "remote": "unknown" }` if the Cloud answer was Yes and `{ "on": false }` if it was No.
-2. Say the result in one line, for example `Workflow: multi-agent · Agents: 4 at once · Autonomous: ON · Cloud agents: ON · Usage: 98% 5-hour, daily share of 98% weekly`. With no cap, say `Agents: no cap`.
+1. Write the state file: `workflow`; in a multi-agent session, `agentCap` from the Agents answer (`4`, `2`, `6`, the typed number, or `null` for No cap) and `agentModels` from the Agent model answer (`"adaptive"` or `"inherit"`); `"autonomous": { "on": false }` if the Autonomous answer was No; `usage` from the Usage answer (the default is `{ "fiveHour": 98, "weekly": "daily", "weeklyTotal": 98, "remindAt": [80, 90] }`, "whole week" sets `"weekly": "flat"`, "No stop" sets `"fiveHour": null, "weekly": "none"`); and `cloud`, which is `{ "on": true, "remote": "unknown" }` if the Cloud answer was Yes and `{ "on": false }` if it was No.
+2. Say the result in one line, for example `Workflow: multi-agent · Agents: 4 at once · Agent model: adaptive · Autonomous: ON · Cloud agents: ON · Usage: 98% 5-hour, daily share of 98% weekly`. With no cap, say `Agents: no cap`. For Same as this session, say `Agent model: same as session`. A single-agent session leaves the agent parts out.
 3. If the Autonomous answer was Yes, invoke `session-kit:autonomous-mode`. That turns it on for the whole session.
 4. If a `.agentcontext` file exists in the current folder or any parent folder, invoke `session-kit:load-context`. It keeps its brief short when a request is waiting. To check:
 
@@ -115,7 +120,7 @@ On macOS, while `~/.claude/session-kit/discord/config.json` doesn't exist (Disco
 
 When an answer timeout is set, an unanswered question closes by itself with a note that the user may be away from the keyboard. Treat that as no answer: use **Single-agent**, **Autonomous: ON**, **Cloud: No** and the default Usage, say so, and follow the steps above.
 
-If the first call was answered with Multi-agent and the Agents question goes unanswered, keep the other answers and use **4**. The standing rule below applies to it as to any unanswered question.
+If the first call was answered with Multi-agent and the second call goes unanswered, keep the other answers and use **4** for Agents and **Adaptive** for Agent model. The standing rule below applies to it as to any unanswered question.
 
 ## Standing rule: an unanswered question means work autonomously
 
@@ -173,7 +178,15 @@ How to manage:
   The SubagentStart hook gives every agent the user's rules file, so a brief doesn't need to repeat those rules. It still has to carry the project's own.
 - Review each result. If it's wrong or incomplete, send it back to the same agent with `SendMessage`, which keeps its context, or dispatch a fix. Don't patch it yourself.
 - Merge one branch at a time and run the project's tests after each merge, as a background command. If a merge conflicts in more than a line or two, dispatch an agent to resolve it.
-- Agents inherit the session's model and effort: leave out `model` and `effort` on Agent calls unless the user names one.
+- Pick each worker agent's model and effort by `agentModels` in the state file. A model or effort the user names for a task always wins.
+  - `"inherit"`: leave out `model` and `effort` on Agent calls, so the agent runs on the session's model and effort. A multi-agent state file without the field, from an older session, means this.
+  - `"adaptive"`: set `model` and `effort` on every Agent call, by the task. Take the first rule that fits:
+    1. **Anything involving UI** (screens, layout, visual design, icons, UI text, rendering checks): `model: "opus"`, with `effort: "medium"` for a small UI tweak and `"high"` for the rest. This wins over the rules below.
+    2. **Hard work**: `model: "opus"`, `effort: "high"`. Examples: joining work across modules, merges with conflicts, new architecture, debugging a failure with an unknown cause.
+    3. **Moderate work**: `model: "sonnet"`, `effort: "high"`. Example: one feature in files you already know, with tests.
+    4. **Easy work**: `model: "sonnet"`, `effort: "low"` or `"medium"`. Examples: a change of a few lines, a label or setting change, a one-file fix whose cause is known, a follow-up on a finished branch. Use low for the smallest of these.
+
+    When two rules could fit, take the harder one. A resumed agent keeps its model and effort, so when a follow-up needs a different model or effort (an easy fix after an Opus agent's hard task, say), start a new agent with a brief that stands alone instead of resuming.
 - Keep to the agent cap, `agentCap` in the state file:
   - Never have more than `agentCap` worker agents running at once, cloud agents included. An agent counts as running from its dispatch until its final report, and one you resume with `SendMessage` counts again. `null` means no cap. A multi-agent state file without the field, from an older session, means the default, 4.
   - When an agent finishes, fill its slot from the queue: the next piece whose dependencies are met and whose files don't overlap a running agent's. When the project keeps a task list (`.list.json`, see `session-kit:checklist`), that list is the queue, and items waiting on the user never start on their own.
@@ -253,14 +266,15 @@ An `AskUserQuestion` pauses your turn until it's answered or times out. Backgrou
 
 ## Changing the setup mid-session
 
-- The user asks to switch ("go multi-agent", "switch to single-agent"): update `workflow` in the state file and say the new setup in one line. Don't ask again. A switch to multi-agent keeps a saved `agentCap`, takes a cap the request names, and otherwise writes the default, `4`.
+- The user asks to switch ("go multi-agent", "switch to single-agent"): update `workflow` in the state file and say the new setup in one line. Don't ask again. A switch to multi-agent keeps a saved `agentCap`, takes a cap the request names, and otherwise writes the default, `4`. It does the same for `agentModels`: it keeps a saved value, takes one the request names, and otherwise writes `"adaptive"`.
 - The user asks to change the agent cap ("cap agents at 3", "run up to 6 agents", "no agent cap"): set `agentCap` in the state file and say the new setup in one line. In a single-agent session, save it for a later switch to multi-agent and say so.
+- The user asks to turn adaptive agents on or off ("adaptive agents on", "adaptive agents off", "use the same model for agents"): set `agentModels` in the state file (`"adaptive"` or `"inherit"`) and say the new setup in one line. The rule applies from the next Agent call; running agents keep their model. In a single-agent session, save it for a later switch to multi-agent and say so.
 - The user asks to turn autonomous mode on or off: if the state file shows it already in that state, say so. Otherwise invoke `session-kit:autonomous-mode`, which updates the state file.
 - The user asks to turn cloud agents on or off ("turn cloud agents on", "turn cloud agents off"): set `cloud.on` in the state file and say the new setup in one line. Turning it on writes `{ "on": true, "remote": "unknown" }`, so the next cloud task checks again whether cloud subagents are available.
-- The user types `/start` (or `/session-kit:start`): if it comes with a setup ("/start multi-agent", "/start cloud on", "/start cloud off"), apply that. Otherwise ask the questions again, with Agents in the second call when the Workflow answer is Multi-agent. Apply only what changed: invoke `session-kit:autonomous-mode` only when the answer differs from what the state file says, since each invocation flips it.
+- The user types `/start` (or `/session-kit:start`): if it comes with a setup ("/start multi-agent", "/start cloud on", "/start cloud off"), apply that. Otherwise ask the questions again, with Agents and Agent model in the second call when the Workflow answer is Multi-agent. Apply only what changed: invoke `session-kit:autonomous-mode` only when the answer differs from what the state file says, since each invocation flips it.
 
 ## After a resume, a fork or a summary of the chat
 
-The hook restates the saved setup. Keep working with it: don't ask the questions again, and don't toggle autonomous mode because of the note. If the hook says no setup was saved but the conversation shows one (after a fork, for example), write that setup to this session's state file without asking, `agentCap` and `cloud` included, with `remote` as the conversation last showed it.
+The hook restates the saved setup. Keep working with it: don't ask the questions again, and don't toggle autonomous mode because of the note. If the hook says no setup was saved but the conversation shows one (after a fork, for example), write that setup to this session's state file without asking, `agentCap`, `agentModels` and `cloud` included, with `remote` as the conversation last showed it.
 
 When cloud is on, the hook also prints `Cloud agent rules: <path> (read it before dispatching).` A summary of the chat drops what you read before, so read that file again before the next dispatch. Keep `cloud.remote` as the state file has it: `"unavailable"` means later tasks run locally without a new check.

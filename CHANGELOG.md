@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 - 2026-12-11
+
+- A new startup question, **Agent model**, asked only when you pick Multi-agent. **Adaptive** (the default) has the coordinator set the model and effort on each worker agent by task: Opus for anything involving UI (screens, layout, visual design, icons, UI text, rendering checks) and for hard work, Sonnet for easy and moderate fixes. Effort follows the difficulty: medium for small UI tweaks and high for other UI work, high for hard work, high for moderate work, low or medium for easy fixes. **Same as this session** keeps the old behavior, where every worker agent runs on the session's model and effort.
+- The choice is saved as `agentModels` (`adaptive` or `inherit`) in the session's state file. A multi-agent state file without the field, from an older session, reads as `inherit`, so nothing changes for sessions you already have. A model you name for a task always wins.
+- Switch it mid-session with "adaptive agents on" or "adaptive agents off". A first message such as "adaptive agents" or "same model agents" answers the question, an unanswered question picks Adaptive, and work handed over from the main chat uses Adaptive too.
+- The setup restated after a summary of the chat, a resume or a fork now includes `Agent model: adaptive` or `Agent model: same as session` for multi-agent sessions.
+
 ## 0.4.0 - 2026-12-10
 
 - The checklist pane is now part of session-kit, and the separate checklist-pane plugin is gone from the marketplace. Updating session-kit brings the pane, its weekly usage calendar, its command and the `checklist_update` tool, which is now `mcp__session-kit__checklist_update`. If you installed checklist-pane on its own, uninstall it after you update (`/plugin uninstall checklist-pane@session-kit`), or you get two panes and two tools. The pane needs Claude Code 2.1.334 or later; on an older version, the rest of session-kit works as before.
