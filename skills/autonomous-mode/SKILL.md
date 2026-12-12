@@ -155,7 +155,7 @@ When the mode is on, a failed, crashed or stalled agent or workflow never ends t
 - Before restarting, read the error. If the same step fails the same way twice, change the approach instead of retrying it unchanged: a smaller task, a different brief, or a fix for the cause.
 - Note each restart and why in the plan file and in the "Decisions I made" list.
 - When the run is done, delete the heartbeat and the usage-limit wake-up with `CronDelete`.
-- Agents inherit the session's model and effort: leave out `model` and `effort` unless the user names one.
+- Set each agent's model and effort as the start skill's "Multi-agent" section says for the state file's `agentModels`: leave them out for `"inherit"` (or a missing field), set them by difficulty for `"adaptive"`, and use the ones the user names.
 
 ## After a summary of the chat or a resume
 
