@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 - 2026-12-12
+
+- Briefs for Sonnet agents are now written as small specs, with nothing left to guess: what the change is and why, the exact files and changes, the approach, edge cases, tests and check commands, what is out of scope, and the decisions already made, so the agent never has to stop and ask. If a brief can't be that detailed, the coordinator reads more first or gives the task to Opus.
+- Moderate work that isn't UI now runs on Sonnet at high, or xhigh when the logic is tricky but well understood (networking, retries and timeouts, reachability, URL schemes, timers with tests). It goes to Opus only when it's truly hard: an unknown cause, work across modules, or new architecture.
+
 ## 0.5.1 - 2026-12-11
 
 - Adaptive agents now have floors: Sonnet never runs below medium effort, and Opus never below high. Low is gone, and so is medium for Opus. The floors also hold when the coordinator picks a model itself; a model or effort you name for a task still wins.
