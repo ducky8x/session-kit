@@ -176,6 +176,16 @@ How to manage:
   - what to report back.
 
   The SubagentStart hook gives every agent the user's rules file, so a brief doesn't need to repeat those rules. It still has to carry the project's own.
+- A brief for a Sonnet agent is a small spec, written out in full, because Sonnet does best when nothing is left to guess. On top of the usual brief, it gives:
+  - what the change is and why, in the user's own words where there are some;
+  - the exact files and, where known, the functions, types, lines or settings to change, and what each change is;
+  - the approach to take, and the cause when it's a fix;
+  - named edge cases and what should happen in each;
+  - the tests to add or update, by name or behavior, and the commands that check the work;
+  - what is out of scope, including the files other agents own;
+  - the decisions already made, so the agent never has to stop and ask. Brainstorm's question rounds don't run here: settle the answers yourself from the code, the request and the project's conventions, and write them into the brief.
+
+  If you can't write a brief that detailed, the task isn't understood well enough yet: read more first, or give it to Opus.
 - Review each result. If it's wrong or incomplete, send it back to the same agent with `SendMessage`, which keeps its context, or dispatch a fix. Don't patch it yourself.
 - Merge one branch at a time and run the project's tests after each merge, as a background command. If a merge conflicts in more than a line or two, dispatch an agent to resolve it.
 - Pick each worker agent's model and effort by `agentModels` in the state file. A model or effort the user names for a task always wins.
@@ -184,8 +194,10 @@ How to manage:
     1. **UI work** (screens, layout, visual design, icons, UI text, rendering checks): `model: "opus"`, `effort: "high"`, or `"xhigh"` for big or intricate UI. This wins over the rules below, except the next one.
     2. **Animation and motion work**: `model: "opus"`, `effort: "high"` or `"xhigh"`.
     3. **Hard work that isn't UI**: `model: "opus"`, `effort: "high"`, or `"xhigh"` for the hardest. Examples: joining work across modules, merges with conflicts, new architecture, debugging a failure with an unknown cause.
-    4. **Moderate work that isn't UI**: `model: "sonnet"`, `effort: "high"`. Example: one feature in files you already know, with tests.
+    4. **Moderate work that isn't UI**: `model: "sonnet"`, `effort: "high"`, or `"xhigh"` when the logic is tricky but well understood. Examples: one feature in files you already know, with tests; networking, retries and timeouts, reachability, URL schemes, timers with tests. Such work goes to Opus only when it's truly hard (an unknown cause, work across modules, new architecture).
     5. **Easy work that isn't UI**: `model: "sonnet"`, `effort: "medium"`. Examples: a change of a few lines, a label or setting change, a one-file fix whose cause is known, a follow-up on a finished branch.
+
+    A brief for a Sonnet agent follows the small-spec rule above.
 
     When two rules could fit, take the harder one. A resumed agent keeps its model and effort, so when a follow-up needs a different model or effort (an easy fix after an Opus agent's hard task, say), start a new agent with a brief that stands alone instead of resuming.
   - Floors: Sonnet never runs below `effort: "medium"`, and Opus never below `effort: "high"`. They apply to adaptive and to any model or effort you pick yourself, so never use `"low"`, or `"medium"` on Opus. A model or effort the user names for a task still wins, even below a floor.
