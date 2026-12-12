@@ -49,6 +49,16 @@ json_cap() {
     head -n 1
 }
 
+# json_models <flattened json>: print the agentModels value, adaptive or
+# inherit, if it is one of the two. Anything else prints nothing. A key
+# written inside a string value is escaped, so only a quote with no
+# backslash before it counts.
+json_models() {
+  printf '%s' "$1" |
+    sed -n -E 's/(^|.*[^\\])"agentModels"[[:space:]]*:[[:space:]]*"(adaptive|inherit)"[[:space:]]*[,}].*/\2/p' |
+    head -n 1
+}
+
 # unescape <json string body>: undo the escapes a path can hold.
 unescape() { printf '%s' "$1" | sed -e 's/\\"/"/g' -e 's/\\\//\//g' -e 's/\\\\/\\/g'; }
 
@@ -98,12 +108,14 @@ print_rules() {
 }
 
 # describe_setup <state file>: one line such as "Workflow: multi-agent ·
-# Agents: 4 at once · Autonomous: ON (this session) · Cloud agents: ON".
-# The agents part shows only for a multi-agent session with an agentCap of
-# a positive whole number or null; the cloud part is left out when the file
-# has no cloud object.
+# Agents: 4 at once · Agent model: adaptive · Autonomous: ON (this session) ·
+# Cloud agents: ON". The agents part shows only for a multi-agent session
+# with an agentCap of a positive whole number or null. The agent model part
+# shows for every multi-agent session: adaptive, or same as session for
+# inherit, a missing field or any other value. The cloud part is left out
+# when the file has no cloud object.
 describe_setup() {
-  local state auto cloud workflow on scope task cap w a g="" c=""
+  local state auto cloud workflow on scope task cap w a g="" c="" m=""
   state=$(tr '\n\r\t' '   ' < "$1" 2>/dev/null)
   workflow=$(json_str "$state" workflow)
   # "on" is a key in both objects, so read each one inside its own object.
@@ -124,6 +136,11 @@ describe_setup() {
       '' | 0*) ;;
       *) g=" · Agents: $cap at once" ;;
     esac
+    if [ "$(json_models "$state")" = adaptive ]; then
+      m=" · Agent model: adaptive"
+    else
+      m=" · Agent model: same as session"
+    fi
   fi
   if [ "$on" = true ]; then
     if [ "$scope" = task ]; then
@@ -148,7 +165,7 @@ describe_setup() {
       c=" · Cloud agents: ON"
     fi
   fi
-  printf 'Workflow: %s%s · Autonomous: %s%s' "$w" "$g" "$a" "$c"
+  printf 'Workflow: %s%s%s · Autonomous: %s%s' "$w" "$g" "$m" "$a" "$c"
 }
 
 # print_main_chat: the boss-and-workers note. Printed on every source

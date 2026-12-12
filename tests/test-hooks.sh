@@ -223,7 +223,7 @@ cat > "$(state_dir)/s-multi.json" <<'JSON'
 JSON
 run_hook "$SESSION_START" "$(start_input s-multi compact)"
 expect_status0 "compact exits 0"
-expect_has "compact restates the saved setup" "Session setup (restored): Workflow: multi-agent · Autonomous: ON (this session)"
+expect_has "compact restates the saved setup" "Session setup (restored): Workflow: multi-agent · Agent model: same as session · Autonomous: ON (this session)"
 expect_has "compact says not to ask again" "$NO_ASK"
 expect_has "compact says not to toggle autonomous mode" "don't toggle autonomous mode"
 expect_lacks "compact doesn't ask for the start skill" "$START_LINE"
@@ -241,7 +241,7 @@ expect_has "resume with autonomous on says to schedule the wake-up again" "keep-
 
 echo '{"workflow":"multi","autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-off.json"
 run_hook "$SESSION_START" "$(start_input s-off resume)"
-expect_has "resume restates autonomous off" "Workflow: multi-agent · Autonomous: OFF"
+expect_has "resume restates autonomous off" "Workflow: multi-agent · Agent model: same as session · Autonomous: OFF"
 expect_lacks "resume with autonomous off has no restart note" "have stopped"
 expect_lacks "resume with autonomous off doesn't mention the usage-limit wake-up" "usage-limit wake-up"
 
@@ -306,33 +306,33 @@ cat > "$(state_dir)/s-c-unknown.json" <<'JSON'
 JSON
 run_hook "$SESSION_START" "$(start_input s-c-unknown compact)"
 expect_status0 "cloud on, remote unknown exits 0"
-expect_line "cloud on, remote unknown restates Cloud agents: ON" "$RESTORED Workflow: multi-agent · Autonomous: OFF · Cloud agents: ON"
+expect_line "cloud on, remote unknown restates Cloud agents: ON" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF · Cloud agents: ON"
 expect_line "cloud on, remote unknown prints the Cloud agent rules line" "$CLOUD_RULES"
 setup_at=$(line_of "$RESTORED"); rules_at=$(line_of "Cloud agent rules:")
 if [ -n "$setup_at" ] && [ -n "$rules_at" ] && [ "$rules_at" -gt "$setup_at" ]; then pass "the Cloud agent rules line follows the restated setup"; else fail "the Cloud agent rules line follows the restated setup" "setup line $setup_at, rules line $rules_at"; fi
 
 echo '{"workflow":"multi","autonomous":{"on":false},"cloud":{"on":true,"remote":"available"},"updatedAt":"x"}' > "$(state_dir)/s-c-avail.json"
 run_hook "$SESSION_START" "$(start_input s-c-avail compact)"
-expect_line "cloud on, remote available restates Cloud agents: ON" "$RESTORED Workflow: multi-agent · Autonomous: OFF · Cloud agents: ON"
+expect_line "cloud on, remote available restates Cloud agents: ON" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF · Cloud agents: ON"
 expect_line "cloud on, remote available prints the Cloud agent rules line" "$CLOUD_RULES"
 
 echo '{"workflow":"multi","cloud":{"on":true},"updatedAt":"x"}' > "$(state_dir)/s-c-noremote.json"
 run_hook "$SESSION_START" "$(start_input s-c-noremote compact)"
-expect_line "cloud on with no remote key restates Cloud agents: ON" "$RESTORED Workflow: multi-agent · Autonomous: OFF · Cloud agents: ON"
+expect_line "cloud on with no remote key restates Cloud agents: ON" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF · Cloud agents: ON"
 
 echo '{"workflow":"multi","autonomous":{"on":false},"cloud":{"on":true,"remote":"unavailable"},"updatedAt":"x"}' > "$(state_dir)/s-c-unavail.json"
 run_hook "$SESSION_START" "$(start_input s-c-unavail compact)"
-expect_line "cloud on, remote unavailable restates running locally" "$RESTORED Workflow: multi-agent · Autonomous: OFF · Cloud agents: ON (running locally: not available)"
+expect_line "cloud on, remote unavailable restates running locally" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF · Cloud agents: ON (running locally: not available)"
 expect_line "cloud on, remote unavailable still prints the Cloud agent rules line" "$CLOUD_RULES"
 
 echo '{"workflow":"multi","autonomous":{"on":false},"cloud":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-c-off.json"
 run_hook "$SESSION_START" "$(start_input s-c-off compact)"
-expect_line "cloud off restates Cloud agents: OFF" "$RESTORED Workflow: multi-agent · Autonomous: OFF · Cloud agents: OFF"
+expect_line "cloud off restates Cloud agents: OFF" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF · Cloud agents: OFF"
 expect_lacks "cloud off doesn't print the Cloud agent rules line" "Cloud agent rules:"
 
 echo '{"workflow":"multi","autonomous":{"on":true,"scope":"session"},"updatedAt":"x"}' > "$(state_dir)/s-c-none.json"
 run_hook "$SESSION_START" "$(start_input s-c-none compact)"
-expect_line "no cloud object restates the setup as before" "$RESTORED Workflow: multi-agent · Autonomous: ON (this session)"
+expect_line "no cloud object restates the setup as before" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: ON (this session)"
 expect_lacks "no cloud object restates no Cloud agents text" "Cloud agents"
 expect_lacks "no cloud object prints no Cloud agent rules line" "Cloud agent rules:"
 
@@ -367,20 +367,20 @@ cat > "$(state_dir)/s-a-four.json" <<'JSON'
 JSON
 run_hook "$SESSION_START" "$(start_input s-a-four compact)"
 expect_status0 "agent cap 4 exits 0"
-expect_line "agent cap 4 restates Agents: 4 at once after the workflow" "$RESTORED Workflow: multi-agent · Agents: 4 at once · Autonomous: OFF · Cloud agents: OFF"
+expect_line "agent cap 4 restates Agents: 4 at once after the workflow" "$RESTORED Workflow: multi-agent · Agents: 4 at once · Agent model: same as session · Autonomous: OFF · Cloud agents: OFF"
 
 echo '{"workflow":"multi","autonomous":{"on":true,"scope":"session"},"agentCap":null,"updatedAt":"x"}' > "$(state_dir)/s-a-null.json"
 run_hook "$SESSION_START" "$(start_input s-a-null compact)"
-expect_line "agent cap null restates Agents: no cap" "$RESTORED Workflow: multi-agent · Agents: no cap · Autonomous: ON (this session)"
+expect_line "agent cap null restates Agents: no cap" "$RESTORED Workflow: multi-agent · Agents: no cap · Agent model: same as session · Autonomous: ON (this session)"
 
 echo '{"workflow":"multi","autonomous":{"on":false},"cloud":{"on":true,"remote":"unknown"},"updatedAt":"x"}' > "$(state_dir)/s-a-missing.json"
 run_hook "$SESSION_START" "$(start_input s-a-missing compact)"
-expect_line "no agentCap field restates the setup as before" "$RESTORED Workflow: multi-agent · Autonomous: OFF · Cloud agents: ON"
+expect_line "no agentCap field restates the setup as before" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF · Cloud agents: ON"
 expect_lacks "no agentCap field restates no Agents text" "Agents:"
 
 echo '{"workflow":"multi","agentCap":12,"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-a-typed.json"
 run_hook "$SESSION_START" "$(start_input s-a-typed resume)"
-expect_line "a typed agent cap of 12 restates Agents: 12 at once" "$RESTORED Workflow: multi-agent · Agents: 12 at once · Autonomous: OFF"
+expect_line "a typed agent cap of 12 restates Agents: 12 at once" "$RESTORED Workflow: multi-agent · Agents: 12 at once · Agent model: same as session · Autonomous: OFF"
 
 echo '{"workflow":"single","agentCap":4,"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-a-single.json"
 run_hook "$SESSION_START" "$(start_input s-a-single compact)"
@@ -388,13 +388,49 @@ expect_line "a single-agent session restates no agent cap" "$RESTORED Workflow: 
 
 echo '{"workflow":"multi","agentCap":2,"autonomous":{"on":true,"scope":"task","task":"set \"agentCap\":9 in the config"},"updatedAt":"x"}' > "$(state_dir)/s-a-quoted.json"
 run_hook "$SESSION_START" "$(start_input s-a-quoted compact)"
-expect_line "agentCap quoted in the task text doesn't replace the real cap" "$RESTORED Workflow: multi-agent · Agents: 2 at once · Autonomous: ON (until set \"agentCap\":9 in the config is done)"
+expect_line "agentCap quoted in the task text doesn't replace the real cap" "$RESTORED Workflow: multi-agent · Agents: 2 at once · Agent model: same as session · Autonomous: ON (until set \"agentCap\":9 in the config is done)"
 
 for bad in '"lots"' 0 -3 '4.5' true; do
   echo '{"workflow":"multi","agentCap":'"$bad"',"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-a-bad.json"
   run_hook "$SESSION_START" "$(start_input s-a-bad compact)"
-  expect_line "an agentCap of $bad restates no Agents part" "$RESTORED Workflow: multi-agent · Autonomous: OFF"
+  expect_line "an agentCap of $bad restates no Agents part" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF"
 done
+
+echo "== session-start: agent model"
+echo '{"workflow":"multi","agentCap":4,"agentModels":"adaptive","autonomous":{"on":false},"cloud":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-m-adaptive.json"
+run_hook "$SESSION_START" "$(start_input s-m-adaptive compact)"
+expect_line "agentModels adaptive restates Agent model: adaptive after the agents" "$RESTORED Workflow: multi-agent · Agents: 4 at once · Agent model: adaptive · Autonomous: OFF · Cloud agents: OFF"
+
+echo '{"workflow":"multi","agentCap":null,"agentModels":"adaptive","autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-m-nocap.json"
+run_hook "$SESSION_START" "$(start_input s-m-nocap resume)"
+expect_line "adaptive with no agent cap restates both parts" "$RESTORED Workflow: multi-agent · Agents: no cap · Agent model: adaptive · Autonomous: OFF"
+
+echo '{"workflow":"multi","agentCap":4,"agentModels":"inherit","autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-m-inherit.json"
+run_hook "$SESSION_START" "$(start_input s-m-inherit compact)"
+expect_line "agentModels inherit restates Agent model: same as session" "$RESTORED Workflow: multi-agent · Agents: 4 at once · Agent model: same as session · Autonomous: OFF"
+
+echo '{"workflow":"multi","agentCap":4,"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-m-missing.json"
+run_hook "$SESSION_START" "$(start_input s-m-missing compact)"
+expect_line "no agentModels field in a multi-agent file restates same as session" "$RESTORED Workflow: multi-agent · Agents: 4 at once · Agent model: same as session · Autonomous: OFF"
+
+echo '{"workflow":"multi","autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-m-old.json"
+run_hook "$SESSION_START" "$(start_input s-m-old compact)"
+expect_line "an old multi-agent file with no cap and no model restates same as session" "$RESTORED Workflow: multi-agent · Agent model: same as session · Autonomous: OFF"
+
+for bad in '"turbo"' '""' 3 true null; do
+  echo '{"workflow":"multi","agentCap":4,"agentModels":'"$bad"',"autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-m-bad.json"
+  run_hook "$SESSION_START" "$(start_input s-m-bad compact)"
+  expect_line "an agentModels of $bad restates same as session" "$RESTORED Workflow: multi-agent · Agents: 4 at once · Agent model: same as session · Autonomous: OFF"
+done
+
+echo '{"workflow":"single","agentCap":4,"agentModels":"adaptive","autonomous":{"on":false},"updatedAt":"x"}' > "$(state_dir)/s-m-single.json"
+run_hook "$SESSION_START" "$(start_input s-m-single compact)"
+expect_line "a single-agent session restates no agent model" "$RESTORED Workflow: single-agent · Autonomous: OFF"
+expect_lacks "a single-agent session prints no Agent model text" "Agent model"
+
+echo '{"workflow":"multi","agentCap":2,"agentModels":"inherit","autonomous":{"on":true,"scope":"task","task":"set \"agentModels\":\"adaptive\" in the config"},"updatedAt":"x"}' > "$(state_dir)/s-m-quoted.json"
+run_hook "$SESSION_START" "$(start_input s-m-quoted compact)"
+expect_line "agentModels quoted in the task text doesn't replace the real value" "$RESTORED Workflow: multi-agent · Agents: 2 at once · Agent model: same as session · Autonomous: ON (until set \"agentModels\":\"adaptive\" in the config is done)"
 
 TEST_PLUGIN_ROOT="$TMP_ROOT/plugin-root"
 run_hook "$SESSION_START" "$(start_input s-c-unknown compact)"
