@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 - 2026-12-11
+
+- Adaptive agents now have floors: Sonnet never runs below medium effort, and Opus never below high. Low is gone, and so is medium for Opus. The floors also hold when the coordinator picks a model itself; a model or effort you name for a task still wins.
+- New tiers: UI work runs on Opus at high (xhigh for big or intricate UI), animation and motion work on Opus at high or xhigh, hard work that isn't UI on Opus at high (xhigh for the hardest), moderate work on Sonnet at high, and easy work on Sonnet at medium.
+- Every agent's description now ends with its model and effort, such as "Build the Printer tab · Opus high" or "Fix a typo · Sonnet medium", so the agent list shows them. With Same as this session, it ends with "· session model".
+
 ## 0.5.0 - 2026-12-11
 
 - A new startup question, **Agent model**, asked only when you pick Multi-agent. **Adaptive** (the default) has the coordinator set the model and effort on each worker agent by task: Opus for anything involving UI (screens, layout, visual design, icons, UI text, rendering checks) and for hard work, Sonnet for easy and moderate fixes. Effort follows the difficulty: medium for small UI tweaks and high for other UI work, high for hard work, high for moderate work, low or medium for easy fixes. **Same as this session** keeps the old behavior, where every worker agent runs on the session's model and effort.

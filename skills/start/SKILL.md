@@ -80,7 +80,7 @@ Make one `AskUserQuestion` call with four questions: Workflow, Autonomous, Cloud
 
    A typed answer (through Other) gives any whole number, for example "3".
 6. Only when the Workflow answer was Multi-agent, in the second call, next to Agents: question "How should worker agents pick their model and effort?", header "Agent model". The first option is the default:
-   - **Adaptive (Default)**: "Opus for anything involving UI and for hard work, Sonnet for easy and moderate fixes; effort matched to each task's difficulty."
+   - **Adaptive (Default)**: "Opus for UI, animation and hard work, Sonnet for easy and moderate fixes; effort matched to the task, never below medium on Sonnet or high on Opus."
    - **Same as this session**: "Every worker agent runs on this session's model and effort."
 7. Only when the session-start hook printed `Discord: not offered yet.`, in the second call: question "Set up Discord now?", header "Discord". Mark neither option as the default:
    - **Yes**: "Set up a private Discord server where each session gets a channel for its updates and your replies. Runs after these questions."
@@ -181,12 +181,15 @@ How to manage:
 - Pick each worker agent's model and effort by `agentModels` in the state file. A model or effort the user names for a task always wins.
   - `"inherit"`: leave out `model` and `effort` on Agent calls, so the agent runs on the session's model and effort. A multi-agent state file without the field, from an older session, means this.
   - `"adaptive"`: set `model` and `effort` on every Agent call, by the task. Take the first rule that fits:
-    1. **Anything involving UI** (screens, layout, visual design, icons, UI text, rendering checks): `model: "opus"`, with `effort: "medium"` for a small UI tweak and `"high"` for the rest. This wins over the rules below.
-    2. **Hard work**: `model: "opus"`, `effort: "high"`. Examples: joining work across modules, merges with conflicts, new architecture, debugging a failure with an unknown cause.
-    3. **Moderate work**: `model: "sonnet"`, `effort: "high"`. Example: one feature in files you already know, with tests.
-    4. **Easy work**: `model: "sonnet"`, `effort: "low"` or `"medium"`. Examples: a change of a few lines, a label or setting change, a one-file fix whose cause is known, a follow-up on a finished branch. Use low for the smallest of these.
+    1. **UI work** (screens, layout, visual design, icons, UI text, rendering checks): `model: "opus"`, `effort: "high"`, or `"xhigh"` for big or intricate UI. This wins over the rules below, except the next one.
+    2. **Animation and motion work**: `model: "opus"`, `effort: "high"` or `"xhigh"`.
+    3. **Hard work that isn't UI**: `model: "opus"`, `effort: "high"`, or `"xhigh"` for the hardest. Examples: joining work across modules, merges with conflicts, new architecture, debugging a failure with an unknown cause.
+    4. **Moderate work that isn't UI**: `model: "sonnet"`, `effort: "high"`. Example: one feature in files you already know, with tests.
+    5. **Easy work that isn't UI**: `model: "sonnet"`, `effort: "medium"`. Examples: a change of a few lines, a label or setting change, a one-file fix whose cause is known, a follow-up on a finished branch.
 
     When two rules could fit, take the harder one. A resumed agent keeps its model and effort, so when a follow-up needs a different model or effort (an easy fix after an Opus agent's hard task, say), start a new agent with a brief that stands alone instead of resuming.
+  - Floors: Sonnet never runs below `effort: "medium"`, and Opus never below `effort: "high"`. They apply to adaptive and to any model or effort you pick yourself, so never use `"low"`, or `"medium"` on Opus. A model or effort the user names for a task still wins, even below a floor.
+- Label every Agent call. End its `description` with the model and effort, for example "Build the Printer tab · Opus high" or "Fix a typo · Sonnet medium", so the user sees them in the agent list. With `"inherit"`, end it with "· session model".
 - Keep to the agent cap, `agentCap` in the state file:
   - Never have more than `agentCap` worker agents running at once, cloud agents included. An agent counts as running from its dispatch until its final report, and one you resume with `SendMessage` counts again. `null` means no cap. A multi-agent state file without the field, from an older session, means the default, 4.
   - When an agent finishes, fill its slot from the queue: the next piece whose dependencies are met and whose files don't overlap a running agent's. When the project keeps a task list (`.list.json`, see `session-kit:checklist`), that list is the queue, and items waiting on the user never start on their own.
