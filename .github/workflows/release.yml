@@ -3,7 +3,7 @@ name: release
 # Builds the Discord helper for both Mac architectures and publishes it as
 # release assets for the tag: sk-discord-darwin-arm64, sk-discord-darwin-x64
 # and checksums.txt. The tag must be v + the version in
-# .claude-plugin/plugin.json, which the helper bundles at build time.
+# plugins/session-kit/.claude-plugin/plugin.json, which the helper bundles at build time.
 #
 # Jobs:
 # - check: checks the tag against plugin.json.
@@ -82,9 +82,9 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_RUNNER: ${{ inputs.runner }}
         run: |
-          version=$(sed -n -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' .claude-plugin/plugin.json | head -n 1)
+          version=$(sed -n -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' plugins/session-kit/.claude-plugin/plugin.json | head -n 1)
           if [ -z "$version" ]; then
-            echo "::error::No version in .claude-plugin/plugin.json"
+            echo "::error::No version in plugins/session-kit/.claude-plugin/plugin.json"
             exit 1
           fi
           if [ "$EVENT" = push ]; then
@@ -204,10 +204,10 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: sk-discord
-          path: helper/build
+          path: plugins/session-kit/helper/build
 
       - name: Check the files against checksums.txt
-        working-directory: helper/build
+        working-directory: plugins/session-kit/helper/build
         run: |
           for f in sk-discord-darwin-arm64 sk-discord-darwin-x64; do
             if ! grep -q "  $f\$" checksums.txt; then
@@ -233,7 +233,7 @@ jobs:
 
       - name: Create the release
         if: needs.check.outputs.dry_run != 'true'
-        working-directory: helper/build
+        working-directory: plugins/session-kit/helper/build
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -255,7 +255,7 @@ jobs:
             echo "Dry run for $TAG: built on $MAC, signed and checked; no release created."
             echo
             echo '```'
-            cat helper/build/checksums.txt
+            cat plugins/session-kit/helper/build/checksums.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

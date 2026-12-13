@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon.svg" width="128" alt="session-kit icon"></p>
+<p align="center"><img src="plugins/session-kit/assets/icon.svg" width="128" alt="session-kit icon"></p>
 
 # session-kit
 
@@ -28,10 +28,10 @@ session-kit also shows the task list in a pane beside the chat; see [Checklist p
 
 The setup questions come from a SessionStart hook, so after you install they first appear in your next new session or after `/clear`.
 
-To try the plugin for one session without installing it, start Claude Code with `--plugin-dir`:
+To try the plugin for one session without installing it, start Claude Code with `--plugin-dir` pointing at the plugin's folder inside the clone:
 
 ```bash
-claude --plugin-dir ./session-kit
+claude --plugin-dir ./session-kit/plugins/session-kit
 ```
 
 ## What happens when a session starts
@@ -89,7 +89,7 @@ Each spec has a status (drafting, awaiting go-ahead, approved, in progress, done
 Ask Claude to set up a task list ("set up a task list", "make a progress file"), and it keeps the session's queue and status checklist in two files at the top of the project:
 
 - `.list.json` holds the list: every item with its status, number, title, details, progress and ETA, plus a short summary (main's commit, the last full test run, what's running, the agent cap, the next wake-up). Claude updates it after every change. The [checklist pane](#checklist-pane) shows the same file beside the chat.
-- `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. The last column is each open item's ETA: a time, or for an item waiting on you, how long it takes after your answer, such as `2 h after your OK`. Done items stay in the table for the day they finish. After that they move to an Archive section below it, listed by day, so they stay on the checklist without crowding it. The skill's renderer, `skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
+- `.list.md` is the list rendered for reading: a summary line, then one aligned table inside a `diff` code block, where diff highlighting colors each row: in progress orange, queued blue, waiting on you red, done green. The last column is each open item's ETA: a time, or for an item waiting on you, how long it takes after your answer, such as `2 h after your OK`. Done items stay in the table for the day they finish. After that they move to an Archive section below it, listed by day, so they stay on the checklist without crowding it. The skill's renderer, `plugins/session-kit/skills/checklist/render-list.mjs`, writes it from the JSON and needs Node.
 
 Both files are kept out of git through the clone's private exclude file, the same way task specs are.
 
@@ -106,7 +106,7 @@ When a session starts in a folder with a `.list.json`, the session-start hook te
 
 You can ask for work in the Claude Duet main chat instead of typing into a Claude Code session. That Claude is the boss: it hands the work to a Claude Code session (a worker), and gives related work to a session that's already on it before starting a new one. Each worker does its task with its own subagents and reports back.
 
-Every session loads this. The session-start hook prints a short note about it on every start, `/clear`, summary of the chat, resume and fork, and points to the full rules in `skills/start/main-chat.md`. A worker that gets handed-over work:
+Every session loads this. The session-start hook prints a short note about it on every start, `/clear`, summary of the chat, resume and fork, and points to the full rules in `plugins/session-kit/skills/start/main-chat.md`. A worker that gets handed-over work:
 
 - treats it as your request relayed by a colleague. Steps that need your own yes, such as pushing to `main`, deleting things, releases, spending money or messaging other people, still wait for your own word, at the keyboard, in Discord or quoted from your own message;
 - does it with subagents, even in a single-agent session, unless it's a one-step job;
@@ -132,7 +132,7 @@ session-kit shows the task list's `.list.json` in a pane beside the chat and red
 
 The pane is made for the desktop app. There it opens by itself when a session starts in a project that has a `.list.json`. In a terminal, `/checklist-pane` opens it when the window is wide enough and prints the list as text otherwise. The pane doesn't show the archive: done items from earlier days are listed only in `.list.md`.
 
-The pane needs Claude Code 2.1.334 or later. On an older version, the pane, `/checklist-pane` and the tool don't load, and the rest of session-kit works as before. The file format and the tool's operations are in [hooks/pane/README.md](hooks/pane/README.md).
+The pane needs Claude Code 2.1.334 or later. On an older version, the pane, `/checklist-pane` and the tool don't load, and the rest of session-kit works as before. The file format and the tool's operations are in [plugins/session-kit/hooks/pane/README.md](plugins/session-kit/hooks/pane/README.md).
 
 ### If you installed checklist-pane on its own
 
@@ -219,7 +219,7 @@ To start one, ask Claude to create your session-kit rules file, and the start sk
 
 ```bash
 mkdir -p ~/.claude/session-kit
-cp -n skills/start/rules-template.md ~/.claude/session-kit/rules.md
+cp -n plugins/session-kit/skills/start/rules-template.md ~/.claude/session-kit/rules.md
 ```
 
 The file is yours. The plugin never overwrites it: the start skill copies the template only when no rules file exists.

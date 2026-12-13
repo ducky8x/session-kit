@@ -29,7 +29,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults:
       run:
-        working-directory: helper
+        working-directory: plugins/session-kit/helper
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -53,7 +53,7 @@ jobs:
       DISABLE_AUTOUPDATER: "1"
     steps:
       - uses: actions/checkout@v7
-      # The pane's tests (tests/pane, code in hooks/pane) run on the engine
+      # The pane's tests (tests/pane, code in plugins/session-kit/hooks/pane) run on the engine
       # itself, so they need Claude Code. Pinned to the version the pane was
       # last tested with as part of session-kit; tests/test-pane.sh skips
       # anything older than 2.1.334.

@@ -8,12 +8,13 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SESSION_START="$ROOT/hooks/session-start.sh"
-SUBAGENT_START="$ROOT/hooks/subagent-start.sh"
-DISCORD="$ROOT/hooks/discord.sh"
-GUARD="$ROOT/hooks/autonomous-guard.sh"
-WORKFLOW_IGNORE="$ROOT/hooks/workflow-ignore.sh"
-HOOKS_JSON="$ROOT/hooks/hooks.json"
+PLUGIN_DIR="$ROOT/plugins/session-kit"
+SESSION_START="$PLUGIN_DIR/hooks/session-start.sh"
+SUBAGENT_START="$PLUGIN_DIR/hooks/subagent-start.sh"
+DISCORD="$PLUGIN_DIR/hooks/discord.sh"
+GUARD="$PLUGIN_DIR/hooks/autonomous-guard.sh"
+WORKFLOW_IGNORE="$PLUGIN_DIR/hooks/workflow-ignore.sh"
+HOOKS_JSON="$PLUGIN_DIR/hooks/hooks.json"
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/session-kit-test.XXXXXX") || exit 1
 trap 'rm -rf "$TMP_ROOT"' EXIT
@@ -154,7 +155,7 @@ assert handler["command"] == '"${CLAUDE_PLUGIN_ROOT}/hooks/autonomous-guard.sh"'
 assert handler["timeout"] == 10
 PY
 then pass "hooks.json runs autonomous-guard.sh before wrap_up and start_session"; else fail "hooks.json runs autonomous-guard.sh before wrap_up and start_session"; fi
-if python3 - "$ROOT" <<'PY' 2>/dev/null
+if python3 - "$PLUGIN_DIR" <<'PY' 2>/dev/null
 import json, os, sys
 root = sys.argv[1]
 modules = json.load(open(os.path.join(root, "hooks/hooks.json")))["modules"]
@@ -172,7 +173,7 @@ names = [p["name"] for p in plugins]
 assert "checklist-pane" not in names, names
 assert len(names) == len(set(names)), names
 kit = [p for p in plugins if p["name"] == "session-kit"]
-assert len(kit) == 1 and kit[0]["source"] == "./", kit
+assert len(kit) == 1 and kit[0]["source"] == "./plugins/session-kit", kit
 assert "checklist pane" in kit[0]["description"].lower(), kit[0]["description"]
 for p in plugins:
     if isinstance(p["source"], str) and p["source"].startswith("./"):
@@ -481,7 +482,7 @@ TEST_PLUGIN_ROOT="$TMP_ROOT/plugin-root"
 run_hook "$SESSION_START" "$(start_input s-mc startup)"
 TEST_PLUGIN_ROOT=""
 expect_has "the note's path uses CLAUDE_PLUGIN_ROOT" "Read $TMP_ROOT/plugin-root/skills/start/main-chat.md first."
-if [ -f "$ROOT/skills/start/main-chat.md" ]; then pass "skills/start/main-chat.md exists"; else fail "skills/start/main-chat.md exists"; fi
+if [ -f "$PLUGIN_DIR/skills/start/main-chat.md" ]; then pass "skills/start/main-chat.md exists"; else fail "skills/start/main-chat.md exists"; fi
 run_hook "$SESSION_START" "$(start_input '../../etc/x' startup)"
 expect_lacks "a bad session id gives no note" "$MAIN_CHAT"
 
@@ -641,7 +642,7 @@ SH
 PLUGIN_020="$TMP_ROOT/plugin-0.2.0"
 mkdir -p "$PLUGIN_020/.claude-plugin"
 printf '{\n  "name": "session-kit",\n  "version": "0.2.0"\n}\n' > "$PLUGIN_020/.claude-plugin/plugin.json"
-REPO_VERSION=$(sed -n -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -n 1)
+REPO_VERSION=$(sed -n -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$PLUGIN_DIR/.claude-plugin/plugin.json" | head -n 1)
 
 DISCORD_EVENTS="session-start session-end notification pre-ask post-ask prompt stop"
 

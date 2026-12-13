@@ -10,6 +10,7 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PLUGIN_DIR="$ROOT/plugins/session-kit"
 CLAUDE=${CLAUDE_BIN:-claude}
 MIN_VERSION=2.1.334
 
@@ -53,7 +54,7 @@ run() { HOME="$TMP_HOME" CLAUDE_CONFIG_DIR="$TMP_HOME/.claude" "$CLAUDE" "$@"; }
 # pane's tests.
 STAGE="$TMP_HOME/session-kit"
 mkdir -p "$STAGE/tests" || exit 1
-cp -R "$ROOT/.claude-plugin" "$ROOT/hooks" "$ROOT/types" "$ROOT/tsconfig.json" "$STAGE/" || exit 1
+cp -R "$PLUGIN_DIR/.claude-plugin" "$PLUGIN_DIR/hooks" "$PLUGIN_DIR/types" "$PLUGIN_DIR/tsconfig.json" "$STAGE/" || exit 1
 cp -R "$ROOT/tests/pane" "$STAGE/tests/" || exit 1
 
 echo "== claude plugin test (Claude Code $version)"
@@ -61,7 +62,7 @@ run plugin test "$STAGE"
 tested=$?
 
 echo "== claude plugin validate --strict"
-run plugin validate --strict "$ROOT"
+run plugin validate --strict "$PLUGIN_DIR"
 validated=$?
 
 if [ "$tested" -ne 0 ] || [ "$validated" -ne 0 ]; then
