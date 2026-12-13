@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 - 2026-12-12
+
+- The session-kit plugin now lives in its own folder, `plugins/session-kit`, next to `plugins/learn`, so claude.ai can list it. Nothing in how it works changed, and existing installs update normally.
+
 ## 0.5.2 - 2026-12-12
 
 - Briefs for Sonnet agents are now written as small specs, with nothing left to guess: what the change is and why, the exact files and changes, the approach, edge cases, tests and check commands, what is out of scope, and the decisions already made, so the agent never has to stop and ask. If a brief can't be that detailed, the coordinator reads more first or gives the task to Opus.

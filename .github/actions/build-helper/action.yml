@@ -19,24 +19,24 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      working-directory: helper
+      working-directory: plugins/session-kit/helper
       run: bun install --frozen-lockfile
 
     - name: Run the helper tests
       shell: bash
-      working-directory: helper
+      working-directory: plugins/session-kit/helper
       run: bun test
 
     - name: Type-check
       shell: bash
-      working-directory: helper
+      working-directory: plugins/session-kit/helper
       run: bunx tsc --noEmit
 
     # The build script compiles both targets into helper/build and signs
     # each binary ad hoc, so there's no separate signing step.
     - name: Build and sign
       shell: bash
-      working-directory: helper
+      working-directory: plugins/session-kit/helper
       run: bun run build
 
     # Both binaries get the signature and architecture checks. Only the one
@@ -44,7 +44,7 @@ runs:
     # arm64 binary.
     - name: Check the binaries
       shell: bash
-      working-directory: helper/build
+      working-directory: plugins/session-kit/helper/build
       env:
         VERSION: ${{ inputs.version }}
       run: |
@@ -71,7 +71,7 @@ runs:
 
     - name: Write checksums.txt
       shell: bash
-      working-directory: helper/build
+      working-directory: plugins/session-kit/helper/build
       run: |
         shasum -a 256 sk-discord-darwin-arm64 sk-discord-darwin-x64 > checksums.txt
         cat checksums.txt
@@ -82,8 +82,8 @@ runs:
       with:
         name: sk-discord
         path: |
-          helper/build/sk-discord-darwin-arm64
-          helper/build/sk-discord-darwin-x64
-          helper/build/checksums.txt
+          plugins/session-kit/helper/build/sk-discord-darwin-arm64
+          plugins/session-kit/helper/build/sk-discord-darwin-x64
+          plugins/session-kit/helper/build/checksums.txt
         if-no-files-found: error
         overwrite: true

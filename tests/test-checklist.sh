@@ -7,7 +7,8 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-RENDER="$ROOT/skills/checklist/render-list.mjs"
+PLUGIN_DIR="$ROOT/plugins/session-kit"
+RENDER="$PLUGIN_DIR/skills/checklist/render-list.mjs"
 
 if ! command -v node >/dev/null; then
   echo "skipped: node isn't installed"
