@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4 - 2026-12-14
+
+- Every agent's name in the agent list now also says where it runs, "· local" (on this Mac) or "· cloud", for example "Build the Printer tab · Opus high · local". It says "cloud" only when the agent really runs in the cloud, so a cloud task that falls back to this Mac says "local".
+
 ## 0.5.3 - 2026-12-12
 
 - The session-kit plugin now lives in its own folder, `plugins/session-kit`, next to `plugins/learn`, so claude.ai can list it. Nothing in how it works changed, and existing installs update normally.
