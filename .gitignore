@@ -6,3 +6,6 @@ AGENTS.md
 .task/
 /.claude-plugin/types/
 plugins/*/.claude-plugin/types/
+
+# The global ignore file may list bin; this folder holds the keep-awake helper.
+!plugins/session-kit/bin/

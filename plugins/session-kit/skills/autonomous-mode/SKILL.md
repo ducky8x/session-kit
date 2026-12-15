@@ -31,7 +31,6 @@ Write the new state back to the state file. Read the file first, change only the
     "on": true,
     "scope": "task",
     "task": "fix the failing build",
-    "keepAwakeTaskId": "b7k2xq",
     "heartbeatCronId": "c41d9e",
     "resetWakeCronId": "f83a1c",
     "resetWakeAt": "2026-01-01T15:41Z"
@@ -41,7 +40,7 @@ Write the new state back to the state file. Read the file first, change only the
 ```
 
 - `scope` is `"session"` or `"task"`. `task` names the task in a few words and is set only for task scope.
-- `keepAwakeTaskId` is the id of the background keep-awake command, and `heartbeatCronId` the id of the heartbeat. Record each one when you start it, so you can stop it after a summary of the chat.
+- `heartbeatCronId` is the id of the heartbeat. Record it when you start it, so you can stop it after a summary of the chat. Keep-awake needs no id of its own: its task id is this session's id (see "Keep the computer awake"). A state file from an older version may still have `keepAwakeTaskId`, the id of a background `caffeinate` command. Stop that command with `TaskStop` once, if it's still running, and drop the field.
 - `resetWakeCronId` is the id of the one-shot usage-limit wake-up, and `resetWakeAt` the UTC minute it fires (see "Wake up when the 5-hour limit resets").
 - When it turns off, save `"autonomous": { "on": false }`.
 
@@ -50,7 +49,7 @@ Use the Write tool with the absolute path, or a Bash heredoc. If the write is re
 ## Scope: session or one task
 
 - **Session scope.** The user turns it on by itself ("turn on autonomous mode", `/session-kit:autonomous-mode` with no task), the `session-kit:start` skill turns it on, or a question went unanswered. It stays on until toggled off.
-- **Task scope.** The user asks for a specific task to be done autonomously ("autonomously fix the build", `/session-kit:autonomous-mode` followed by a task). It's on for that task only. When the task is finished and you've given the final report, turn it off yourself: end that message with `Autonomous mode: OFF (task finished)`, stop keep-awake, the heartbeat and the usage-limit wake-up, and save it as off. Normal behavior resumes from the next message.
+- **Task scope.** The user asks for a specific task to be done autonomously ("autonomously fix the build", `/session-kit:autonomous-mode` followed by a task). It's on for that task only. When the task is finished and you've given the final report, turn it off yourself: end that message with `Autonomous mode: OFF (task finished)`, end keep-awake, stop the heartbeat and the usage-limit wake-up, and save it as off. Normal behavior resumes from the next message.
 - If session scope is already on when a task-scoped request arrives, nothing changes: it stays on after the task.
 
 In the ON line, say which scope applies: `Autonomous mode: ON (this session)` or `Autonomous mode: ON (until <task> is done)`.
@@ -69,19 +68,21 @@ State the following as a standing directive for the rest of the session, or for 
 
 ## Keep the computer awake
 
-When it turns on, in either scope, keep the computer from sleeping while work runs unattended. Only the main session does this: a subagent's background command ends with the subagent.
+When it turns on, in either scope, keep the Mac awake while work runs unattended, with session-kit's keep-awake helper, `"${CLAUDE_PLUGIN_ROOT}/bin/sk-awake"`. It never runs around the clock: it runs only while a task is registered, in 32-minute Amphetamine sessions, and ends when the last task ends. Each subagent registers itself through the SubagentStart and SubagentStop hooks, so only the main session registers its own work here.
 
-- Check for `caffeinate` with `command -v caffeinate`. It exists on macOS.
-- If it's there, start `caffeinate -ims` as a background shell command (the Bash tool with `run_in_background`) and save the task id it returns as `keepAwakeTaskId`. `-i` stops idle sleep, `-m` stops disk sleep, and `-s` stops system sleep while on AC power. The display may still sleep, which is fine. Say it in the ON line, for example `Autonomous mode: ON (this session) · Mac kept awake`, and remind the user once to keep the Mac on power, with the lid open unless an external display is connected (closing the lid without one still puts it to sleep).
-- If it isn't there, skip this step and say so in the ON line, for example `Autonomous mode: ON (this session) · keep-awake not available on this system`.
-- If one is already running from earlier in the session, don't start a second.
-- When the mode turns off (toggled off, or a task-scoped run finishes), stop that command with `TaskStop`, using `keepAwakeTaskId` from the state file.
+- Run `"${CLAUDE_PLUGIN_ROOT}/bin/sk-awake" start <session id>`, with this session's id (the file name of its state file, without `.json`). It returns at once. It registers the task and makes sure a background watcher is running. The watcher starts an Amphetamine session of 32 minutes with the display allowed to sleep, renews it every 30 minutes before it ends, and ends it when no task is left. It isn't a background shell command, so there's nothing to stop with `TaskStop` and no id to save.
+- It works only on macOS. Elsewhere it prints that and exits 0. Then say so in the ON line, for example `Autonomous mode: ON (this session) · keep-awake not available on this system`. On a Mac, say `Autonomous mode: ON (this session) · Mac kept awake while work runs`.
+- A task that isn't renewed lapses after 6 hours, in case the session dies. Run the same `start` command on every heartbeat fire and every wake-up: registering an id again only renews it, and never starts a second session.
+- Without Amphetamine (Mac App Store), the helper uses `caffeinate -ims -t 1920` for each 32-minute window instead. `sk-awake status` shows which one it's using, and whether the sudoers rule is installed.
+- Remind the user once to keep the Mac on power. Keep-awake ends by itself when the battery drops below 35% and starts again on power or at 35%. With the sudoers rule from the README, the Mac also stays awake with the lid closed, in Low Power Mode. Without that rule, closing the lid still puts the Mac to sleep, and the helper logs it once.
+- During a usage pause (see "Usage limits" in the start skill), keep-awake stays on through a 5-hour stop, so the wake-up fires on time, and ends for a daily-share stop, which lasts until the next midnight. Registering the same id again, as the wake-up's restart does, only renews the task.
+- When the mode turns off (toggled off, or a task-scoped run finishes), run `"${CLAUDE_PLUGIN_ROOT}/bin/sk-awake" end <session id>`. It ends the Amphetamine session at once, unless a subagent is still working.
 
 ## Keep going through usage limits
 
 When the mode is on and a usage limit stops agents or workflows (the error says when the limit resets), don't end the run.
 
-- In the main session, keep a recurring heartbeat with `CronCreate` at an off-minute schedule such as `7,37 * * * *`, and save its id as `heartbeatCronId`. It normally starts when agent work begins (see the next section). If it isn't running yet when a limit hits, start it then. Its prompt names the plan file and what was stopped. On every fire, it resumes each stopped agent with `SendMessage`, or a stopped workflow with `resumeFromRunId`, instead of starting duplicates. In a multi-agent session it keeps to the agent cap (see "Stay within the agent cap").
+- In the main session, keep a recurring heartbeat with `CronCreate` at an off-minute schedule such as `7,37 * * * *`, and save its id as `heartbeatCronId`. It normally starts when agent work begins (see the next section). If it isn't running yet when a limit hits, start it then. Its prompt names the plan file and what was stopped, and tells it to renew keep-awake with `sk-awake start <session id>`. On every fire, it resumes each stopped agent with `SendMessage`, or a stopped workflow with `resumeFromRunId`, instead of starting duplicates. In a multi-agent session it keeps to the agent cap (see "Stay within the agent cap").
 - Keep a short plan file in the session's scratchpad directory, so each heartbeat knows what's next.
 - If the limit is still in effect, the heartbeat does nothing and waits for the next fire.
 - Keep the computer awake (see above).
@@ -129,7 +130,7 @@ At the same checks, apply "Usage limits" in the start skill (`${CLAUDE_PLUGIN_RO
 3. Read `workflow` in the state file:
    - **Single-agent:** continue the interrupted work from where it stopped. The plan file and the conversation say where that was. Then take the next queued item from the project's `.list.json`, if it keeps one.
    - **Multi-agent:** resume the agents that stopped on the usage limit with `SendMessage`, and every stopped workflow with `resumeFromRunId`, up to the agent cap (see "Stay within the agent cap"). Never start a duplicate of anything still running.
-4. In either workflow, restart any background service the session relies on that has stopped: keep-awake, Discord or other listeners, dev servers, and the heartbeat if `CronList` no longer shows it. Record any new ids in the state file, then carry on with the work, or with coordinating it in multi-agent.
+4. In either workflow, restart any background service the session relies on that has stopped: keep-awake (`sk-awake start <session id>`: it starts a new session after a daily-share stop ended it, and after a 5-hour stop it only renews the task that is still registered), Discord or other listeners, dev servers, and the heartbeat if `CronList` no longer shows it. Record any new ids in the state file, then carry on with the work, or with coordinating it in multi-agent.
 5. Run "Check the window" again to schedule the wake-up for the next window. If the new window has no `resetsAt` yet, the next hourly check schedules it.
 
 ## Stay within the agent cap
@@ -159,8 +160,8 @@ When the mode is on, a failed, crashed or stalled agent or workflow never ends t
 
 ## After a summary of the chat or a resume
 
-- After a summary, keep-awake, the heartbeat and the usage-limit wake-up are still running. Their ids are in the state file.
-- After a resume, background commands, heartbeats and the usage-limit wake-up from before have stopped. If unattended work is still under way, start them again as described above and record the new ids. For the wake-up, drop the old `resetWakeCronId` and `resetWakeAt` and run "Check the window". Do this without toggling the mode.
+- After a summary, keep-awake, the heartbeat and the usage-limit wake-up are still running. The ids of the last two are in the state file; keep-awake is the task named after this session's id.
+- After a resume, background commands, heartbeats and the usage-limit wake-up from before have stopped. The keep-awake watcher runs on its own, but its task lapses after 6 hours, so run `sk-awake start <session id>` again. If unattended work is still under way, start the rest again as described above and record the new ids. For the wake-up, drop the old `resetWakeCronId` and `resetWakeAt` and run "Check the window". Do this without toggling the mode.
 
 ## Recap format
 
@@ -179,7 +180,7 @@ Say plainly that normal behavior resumes: ask clarifying questions and confirm n
 
 Then clean up, using the ids in the state file:
 
-- Stop the keep-awake command with `TaskStop` (`keepAwakeTaskId`).
+- End keep-awake with `"${CLAUDE_PLUGIN_ROOT}/bin/sk-awake" end <session id>`.
 - Delete the heartbeat with `CronDelete` (`heartbeatCronId`).
 - Delete the usage-limit wake-up with `CronDelete` (`resetWakeCronId`).
 - Save `"autonomous": { "on": false }`.

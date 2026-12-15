@@ -1,0 +1,754 @@
+#!/usr/bin/env bash
+# sk-awake: per-task, time-boxed keep-awake for session-kit. macOS only.
+#
+#   sk-awake start <task-id>   Register a task. While any task is registered, a
+#                              32-minute Amphetamine session keeps the Mac awake
+#                              and a background watcher renews it every 30
+#                              minutes. Registering the same id again renews it.
+#   sk-awake end <task-id>     Unregister a task. With none left, the session
+#                              ends and the power settings go back.
+#   sk-awake end --all         Unregister every task.
+#   sk-awake status            Tasks, session, lid, battery and power settings.
+#   sk-awake sweep             Clean up what a crashed run left behind.
+#   sk-awake tick              Run one watcher pass now (the watcher runs one a
+#                              minute; the tests drive this one by hand).
+#   sk-awake watch             The watcher loop. `start` runs it in the
+#                              background; there is no need to run it yourself.
+#
+# What the watcher does, once a minute while a task is registered:
+#   - Drops tasks older than 6 hours (a safety net for sessions that died) and
+#     tasks from before the last boot.
+#   - Starts the session, and renews it every 30 minutes, before its 32 minutes
+#     are up. Amphetamine is driven through osascript, with the display allowed
+#     to sleep. Without Amphetamine it runs `caffeinate -ims -t 1920` for each
+#     32-minute window instead.
+#   - While a session runs, turns on `pmset disablesleep` so a closed lid
+#     doesn't put the Mac to sleep, and turns it off again afterward.
+#   - With the lid closed and a session running, turns Low Power Mode on, and
+#     back off when the lid opens or the session ends.
+#   - On battery below 35%, ends the session and puts both settings back. It
+#     starts again once the Mac is on power or the battery is at 35% or more.
+#   - With no task left, ends everything and exits.
+# The pmset changes need root. They run as `sudo -n /usr/bin/pmset -a ...` and
+# work only with the sudoers rule in the README. Without it they are skipped,
+# with one line in the log. sk-awake never asks for a password and never edits
+# sudoers. It turns off only what it turned on itself.
+#
+# Environment overrides (the tests use them to fake the system):
+#   SK_AWAKE_DIR              state folder (default ~/.claude/session-kit/awake)
+#   SK_AWAKE_OSASCRIPT, SK_AWAKE_PMSET, SK_AWAKE_IOREG, SK_AWAKE_SUDO,
+#   SK_AWAKE_CAFFEINATE       the commands it runs
+#   SK_AWAKE_AMPHETAMINE_APP  where Amphetamine.app is (default: /Applications
+#                             and ~/Applications)
+#   SK_AWAKE_NOW              the clock, in seconds since 1970
+#   SK_AWAKE_BOOT             the boot time, in seconds since 1970
+#   SK_AWAKE_UNAME            the system name (anything but Darwin is a no-op)
+#   SK_AWAKE_TICK_SECS        seconds between watcher passes (default 60)
+#   SK_AWAKE_SESSION_MIN      session length in minutes (default 32)
+#   SK_AWAKE_REFRESH_MIN      minutes between renewals (default 30)
+#   SK_AWAKE_STALE_HOURS      hours before a task is dropped (default 6)
+#   SK_AWAKE_MIN_BATTERY      battery percent that ends the session (default 35)
+#   SK_AWAKE_NO_SPAWN         when set, start and end run a pass inline instead
+#                             of using a background watcher
+#
+# Bash 3.2 compatible (the macOS default). No sudo password is ever entered.
+
+set -u
+
+SELF=${BASH_SOURCE[0]:-$0}
+case $SELF in
+  /*) ;;
+  *) SELF="$PWD/$SELF" ;;
+esac
+
+# int_or <value> <default>: the value if it's a whole number, else the default.
+int_or() {
+  case ${1:-} in
+    '' | *[!0-9]*) printf '%s' "$2" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+DIR=${SK_AWAKE_DIR:-}
+if [ -z "$DIR" ] && [ -n "${HOME:-}" ]; then
+  DIR="$HOME/.claude/session-kit/awake"
+fi
+OSASCRIPT=${SK_AWAKE_OSASCRIPT:-osascript}
+PMSET=${SK_AWAKE_PMSET:-/usr/bin/pmset}
+IOREG=${SK_AWAKE_IOREG:-ioreg}
+SUDO=${SK_AWAKE_SUDO:-sudo}
+CAFFEINATE=${SK_AWAKE_CAFFEINATE:-caffeinate}
+SESSION_MIN=$(int_or "${SK_AWAKE_SESSION_MIN:-}" 32)
+REFRESH_MIN=$(int_or "${SK_AWAKE_REFRESH_MIN:-}" 30)
+STALE_HOURS=$(int_or "${SK_AWAKE_STALE_HOURS:-}" 6)
+MIN_BATTERY=$(int_or "${SK_AWAKE_MIN_BATTERY:-}" 35)
+case ${SK_AWAKE_TICK_SECS:-} in
+  '' | *[!0-9.]*) TICK_SECS=60 ;;
+  *) TICK_SECS=$SK_AWAKE_TICK_SECS ;;
+esac
+SESSION_SECS=$((SESSION_MIN * 60))
+REFRESH_SECS=$((REFRESH_MIN * 60))
+STALE_SECS=$((STALE_HOURS * 3600))
+
+# ---------------------------------------------------------------- basics ----
+
+now() {
+  if [ -n "${SK_AWAKE_NOW:-}" ]; then printf '%s' "$SK_AWAKE_NOW"; else date +%s; fi
+}
+
+stamp() {
+  local n
+  n=$(now)
+  date -r "$n" '+%Y-%m-%d %H:%M:%S' 2>/dev/null ||
+    date -d "@$n" '+%Y-%m-%d %H:%M:%S' 2>/dev/null ||
+    printf '%s' "$n"
+}
+
+# log <text>: one line in the log file. Never fails.
+log() {
+  printf '%s %s\n' "$(stamp)" "$*" >> "$DIR/awake.log" 2>/dev/null
+  return 0
+}
+
+# warn_once <key> <text>: log the text the first time, until everything ends.
+warn_once() {
+  [ ! -e "$DIR/warned/$1" ] || return 0
+  mkdir -p "$DIR/warned" 2>/dev/null
+  : > "$DIR/warned/$1" 2>/dev/null
+  shift
+  log "$*"
+}
+
+# trim_log: keep the log under about 1000 lines.
+trim_log() {
+  local f="$DIR/awake.log" n
+  [ -f "$f" ] || return 0
+  n=$(awk 'END { print NR }' "$f")
+  [ "$n" -gt 1000 ] || return 0
+  tail -n 500 "$f" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" 2>/dev/null
+  return 0
+}
+
+is_int() {
+  case ${1:-} in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+  return 0
+}
+
+# ----------------------------------------------------------------- tasks ----
+
+# clean_id <text>: a task id that is safe as a file name.
+clean_id() {
+  local id
+  id=$(printf '%s' "${1:-}" | tr -c 'A-Za-z0-9._-' '_' | cut -c1-120)
+  case $id in
+    .*) id="_${id#.}" ;;
+  esac
+  printf '%s' "$id"
+}
+
+list_tasks() { ls -1 "$DIR/tasks" 2>/dev/null | sort; }
+count_tasks() { list_tasks | awk 'END { print NR }'; }
+
+boot_time() {
+  if [ -n "${SK_AWAKE_BOOT:-}" ]; then
+    printf '%s' "$SK_AWAKE_BOOT"
+    return 0
+  fi
+  sysctl -n kern.boottime 2>/dev/null | sed -n -E 's/.*sec = ([0-9]+).*/\1/p'
+}
+
+# prune_tasks <now>: drop tasks older than the stale limit or from before the
+# last boot. A task file holds the time it was registered.
+prune_tasks() {
+  local now=$1 id f t boot
+  boot=$(boot_time)
+  is_int "$boot" || boot=0
+  for id in $(list_tasks); do
+    f="$DIR/tasks/$id"
+    t=$(head -n 1 "$f" 2>/dev/null)
+    is_int "$t" || t=0
+    if [ $((now - t)) -gt "$STALE_SECS" ]; then
+      rm -f "$f"
+      log "task $id dropped: older than $STALE_HOURS hours"
+    elif [ $((t + 60)) -lt "$boot" ]; then
+      rm -f "$f"
+      log "task $id dropped: it started before the last boot"
+    fi
+  done
+}
+
+# ---------------------------------------------------------------- sensors ---
+
+# read_power: sets PWR_SRC (ac, battery or unknown) and PWR_PCT (a number, or
+# empty without a battery).
+read_power() {
+  local out
+  PWR_SRC=unknown
+  PWR_PCT=
+  out=$("$PMSET" -g batt 2>/dev/null) || return 0
+  case $out in
+    *"Battery Power"*) PWR_SRC=battery ;;
+    *"AC Power"* | *"UPS Power"*) PWR_SRC=ac ;;
+  esac
+  PWR_PCT=$(printf '%s\n' "$out" | sed -n -E 's/.*[^0-9]([0-9]{1,3})%.*/\1/p' | head -n 1)
+}
+
+lid_closed() {
+  "$IOREG" -r -k AppleClamshellState -d 4 2>/dev/null | grep -q '"AppleClamshellState" = Yes'
+}
+
+# pm_value <key>: the value of a line of `pmset -g`, "-" when the line isn't
+# there, and nothing when pmset fails.
+pm_value() {
+  local out
+  out=$("$PMSET" -g 2>/dev/null) || return 0
+  [ -n "$out" ] || return 0
+  printf '%s\n' "$out" | awk -v k="$1" '$1 == k { print $2; found = 1; exit } END { if (!found) print "-" }'
+}
+
+# lpm_state: 1 or 0 for Low Power Mode, or nothing when it can't be read.
+# macOS reports it as lowpowermode, or as powermode 1 on newer versions.
+lpm_state() {
+  local v
+  v=$(pm_value lowpowermode)
+  case $v in
+    '') return 0 ;;
+    -) v=$(pm_value powermode)
+       case $v in
+         '' | -) return 0 ;;
+         1) printf 1 ;;
+         *) printf 0 ;;
+       esac
+       ;;
+    1) printf 1 ;;
+    *) printf 0 ;;
+  esac
+}
+
+# sleep_state: 1 or 0 for disablesleep (pmset calls it SleepDisabled, and
+# leaves the line out when it's off), or nothing when pmset can't be read.
+sleep_state() {
+  local v
+  v=$(pm_value SleepDisabled)
+  case $v in
+    '') return 0 ;;
+    1) printf 1 ;;
+    *) printf 0 ;;
+  esac
+}
+
+# pm_set <key> <0|1>: change a pmset setting with sudo, without a password.
+pm_set() { "$SUDO" -n "$PMSET" -a "$1" "$2" >/dev/null 2>&1; }
+
+SUDO_NOTE="Closed-lid keep-awake and Low Power Mode need the sudoers rule in the README; carrying on without them"
+
+# pm_turn_on <key> <marker> <current> <label>: turn a setting on if it's off,
+# and write the marker so it gets turned off again. A setting that was already
+# on isn't ours, so it gets no marker and stays as it is.
+pm_turn_on() {
+  local key=$1 marker=$2 cur=$3 label=$4
+  case $cur in
+    1) log "$label was already on; leaving it alone" ;;
+    0)
+      if pm_set "$key" 1; then
+        printf 'previous=0\n' > "$DIR/$marker"
+        log "$label turned on"
+      else
+        warn_once sudo "$SUDO_NOTE"
+      fi
+      ;;
+    *) warn_once "read-$key" "can't read the $label setting; leaving it alone" ;;
+  esac
+}
+
+# pm_turn_off <key> <marker> <label>: put back a setting this tool turned on.
+# If that fails, the marker stays, so the next pass or start tries again.
+pm_turn_off() {
+  local key=$1 marker=$2 label=$3
+  [ -f "$DIR/$marker" ] || return 0
+  if pm_set "$key" 0; then
+    rm -f "$DIR/$marker"
+    log "$label turned off again"
+  else
+    warn_once "restore-$key" "couldn't turn $label off again; run: sudo pmset -a $key 0"
+  fi
+}
+
+# release_power: put back everything this tool changed.
+release_power() {
+  rm -f "$DIR/lid-handled" "$DIR/sleep-handled"
+  pm_turn_off disablesleep disablesleep "Closed-lid keep-awake"
+  pm_turn_off lowpowermode lowpower "Low Power Mode"
+}
+
+# ----------------------------------------------------------- amphetamine ----
+
+amph_installed() {
+  if [ -n "${SK_AWAKE_AMPHETAMINE_APP:-}" ]; then
+    [ -d "$SK_AWAKE_AMPHETAMINE_APP" ]
+    return
+  fi
+  [ -d /Applications/Amphetamine.app ] || [ -d "${HOME:-/nonexistent}/Applications/Amphetamine.app" ]
+}
+
+# amph_start: a new 32-minute session. Amphetamine ends a session that's
+# already running when it gets this, so it also renews one.
+amph_start() {
+  "$OSASCRIPT" \
+    -e 'tell application "Amphetamine"' \
+    -e "start new session with options {duration:$SESSION_MIN, interval:minutes, displaySleepAllowed:true}" \
+    -e 'end tell' > /dev/null 2>&1
+}
+
+# amph_running: succeed if Amphetamine is open. Asking never opens it.
+amph_running() {
+  [ "$("$OSASCRIPT" -e 'application "Amphetamine" is running' 2>/dev/null)" = true ]
+}
+
+amph_end() {
+  amph_running || return 0
+  "$OSASCRIPT" -e 'tell application "Amphetamine" to end session' > /dev/null 2>&1
+}
+
+# amph_active: print true or false, or nothing if it can't tell.
+amph_active() {
+  amph_running || { printf false; return 0; }
+  "$OSASCRIPT" -e 'tell application "Amphetamine" to return session is active' 2>/dev/null | tr -d '\n'
+}
+
+# ------------------------------------------------------------ caffeinate ----
+
+# caff_start: print the pid of a new caffeinate for one window.
+caff_start() {
+  command -v "$CAFFEINATE" > /dev/null 2>&1 || return 1
+  "$CAFFEINATE" -ims -t "$SESSION_SECS" < /dev/null > /dev/null 2>&1 &
+  local pid=$!
+  disown "$pid" 2> /dev/null
+  printf '%s' "$pid"
+}
+
+# caff_stop <pid>: stop that caffeinate, if it's still one.
+caff_stop() {
+  local pid=${1:-} args
+  is_int "$pid" || return 0
+  args=$(ps -p "$pid" -o args= 2>/dev/null)
+  case $args in
+    *caffeinate*) kill "$pid" 2>/dev/null ;;
+  esac
+  return 0
+}
+
+# --------------------------------------------------------------- session ----
+
+# The session file has the lines started=<time>, mode=amphetamine|caffeinate
+# and pid=<caffeinate pid>.
+sess_get() {
+  [ -f "$DIR/session" ] || return 0
+  sed -n "s/^$1=//p" "$DIR/session" | head -n 1
+}
+
+# begin_session <now> <what>: start or renew a window. Starting a new one
+# before the old one ends leaves no gap.
+begin_session() {
+  local now=$1 what=$2 mode="" pid="" old_mode old_pid
+  old_mode=$(sess_get mode)
+  old_pid=$(sess_get pid)
+  if amph_installed; then
+    if amph_start; then
+      mode=amphetamine
+    else
+      warn_once amph-failed "Amphetamine didn't start a session (is osascript allowed to control it?); using caffeinate instead"
+    fi
+  else
+    warn_once amph-missing "Amphetamine isn't installed (Mac App Store); using caffeinate -ims -t $SESSION_SECS for each window"
+  fi
+  if [ -z "$mode" ]; then
+    if pid=$(caff_start); then
+      mode=caffeinate
+    else
+      warn_once no-keepawake "no keep-awake could be started: neither Amphetamine nor caffeinate worked"
+      return 1
+    fi
+  fi
+  [ "$old_mode" != caffeinate ] || caff_stop "$old_pid"
+  if [ "$old_mode" = amphetamine ] && [ "$mode" != amphetamine ]; then amph_end; fi
+  printf 'started=%s\nmode=%s\npid=%s\n' "$now" "$mode" "$pid" > "$DIR/session.tmp" &&
+    mv "$DIR/session.tmp" "$DIR/session"
+  log "keep-awake session $what ($mode, $SESSION_MIN min)"
+}
+
+end_session() {
+  local mode pid
+  [ -f "$DIR/session" ] || return 0
+  mode=$(sess_get mode)
+  pid=$(sess_get pid)
+  case $mode in
+    amphetamine) amph_end ;;
+    caffeinate) caff_stop "$pid" ;;
+  esac
+  rm -f "$DIR/session"
+  log "keep-awake session ended ($mode)"
+}
+
+# finish_all: nothing left to do, so end and restore everything.
+finish_all() {
+  end_session
+  release_power
+  rm -f "$DIR/battery-cut"
+  # A failed restore keeps its marker, and its warning with it.
+  if [ ! -f "$DIR/disablesleep" ] && [ ! -f "$DIR/lowpower" ]; then
+    rm -rf "$DIR/warned"
+  fi
+}
+
+# --------------------------------------------------------------- the pass ---
+
+# tick: one pass of the watcher. Returns 10 when nothing is left to do.
+tick() {
+  local lock="$DIR/tick.lock" rc
+  mkdir -p "$DIR/tasks" 2>/dev/null || return 10
+  if ! mkdir "$lock" 2>/dev/null; then
+    # Another pass is running. One that has been there over 2 minutes died.
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
+      rmdir "$lock" 2>/dev/null
+      mkdir "$lock" 2>/dev/null || return 0
+    else
+      return 0
+    fi
+  fi
+  tick_body
+  rc=$?
+  rmdir "$lock" 2>/dev/null
+  return $rc
+}
+
+tick_body() {
+  local now started age
+  now=$(now)
+  prune_tasks "$now"
+  if [ -z "$(list_tasks)" ]; then
+    finish_all
+    return 10
+  fi
+
+  read_power
+  if [ "$PWR_SRC" = battery ] && is_int "$PWR_PCT" && [ "$PWR_PCT" -lt "$MIN_BATTERY" ]; then
+    if [ ! -f "$DIR/battery-cut" ]; then
+      printf '%s\n' "$now" > "$DIR/battery-cut"
+      log "battery at $PWR_PCT%, below $MIN_BATTERY%: keep-awake ended until the Mac is on power or the battery is back to $MIN_BATTERY%"
+    fi
+    end_session
+    release_power
+    return 0
+  fi
+  if [ -f "$DIR/battery-cut" ]; then
+    rm -f "$DIR/battery-cut"
+    log "battery is back ($PWR_SRC${PWR_PCT:+ $PWR_PCT%}): keep-awake resumes"
+  fi
+
+  # A setting a crashed run left on goes off first, before any new session.
+  [ -f "$DIR/session" ] || release_power
+
+  if [ ! -f "$DIR/session" ]; then
+    begin_session "$now" started
+  else
+    started=$(sess_get started)
+    is_int "$started" || started=0
+    age=$((now - started))
+    if [ "$age" -lt 0 ] || [ "$age" -ge "$REFRESH_SECS" ]; then
+      begin_session "$now" renewed
+    fi
+  fi
+
+  if [ ! -f "$DIR/session" ]; then
+    release_power
+    return 0
+  fi
+
+  # Closed-lid keep-awake: once per session.
+  if [ ! -f "$DIR/sleep-handled" ]; then
+    : > "$DIR/sleep-handled"
+    pm_turn_on disablesleep disablesleep "$(sleep_state)" "Closed-lid keep-awake"
+  fi
+
+  # Low Power Mode: once per time the lid is closed.
+  if lid_closed; then
+    if [ ! -f "$DIR/lid-handled" ]; then
+      : > "$DIR/lid-handled"
+      pm_turn_on lowpowermode lowpower "$(lpm_state)" "Low Power Mode"
+    fi
+  else
+    rm -f "$DIR/lid-handled"
+    pm_turn_off lowpowermode lowpower "Low Power Mode"
+  fi
+  return 0
+}
+
+# --------------------------------------------------------------- watcher ----
+
+watcher_pid() { head -n 1 "$DIR/watcher.lock/pid" 2>/dev/null; }
+
+# watcher_alive: succeed if a watcher holds the lock.
+watcher_alive() {
+  local pid args
+  [ -d "$DIR/watcher.lock" ] || return 1
+  pid=$(watcher_pid)
+  if ! is_int "$pid"; then
+    # A watcher writes its pid just after taking the lock.
+    sleep 0.2
+    pid=$(watcher_pid)
+    is_int "$pid" || return 1
+  fi
+  kill -0 "$pid" 2>/dev/null || return 1
+  args=$(ps -p "$pid" -o args= 2>/dev/null)
+  case $args in
+    *sk-awake*) return 0 ;;
+  esac
+  return 1
+}
+
+take_watcher_lock() {
+  local lock="$DIR/watcher.lock" i=0
+  mkdir -p "$DIR" 2>/dev/null
+  until mkdir "$lock" 2>/dev/null; do
+    watcher_alive && return 1
+    i=$((i + 1))
+    [ "$i" -le 3 ] || return 1
+    rm -rf "$lock"
+  done
+  printf '%s\n' "$$" > "$lock/pid"
+}
+
+spawn_watcher() {
+  mkdir -p "$DIR" 2>/dev/null || return 1
+  if command -v perl > /dev/null 2>&1; then
+    # A new session of its own, so it outlives the shell or hook that started it,
+    # with Ctrl-C and quit back to their defaults (a background job ignores them).
+    ( perl -MPOSIX -e 'POSIX::setsid(); $SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV' bash "$SELF" watch \
+        < /dev/null >> "$DIR/watcher.out" 2>&1 & )
+  else
+    ( nohup bash "$SELF" watch < /dev/null >> "$DIR/watcher.out" 2>&1 & )
+  fi
+}
+
+# poke_watcher: make the watcher run a pass now, starting one if needed.
+poke_watcher() {
+  local pid
+  if [ -n "${SK_AWAKE_NO_SPAWN:-}" ]; then
+    tick
+    return 0
+  fi
+  if watcher_alive; then
+    pid=$(watcher_pid)
+    kill -USR1 "$pid" 2>/dev/null
+  else
+    spawn_watcher
+  fi
+  return 0
+}
+
+HOLD=0       # 1 while this process holds the watcher lock
+WAKE=0       # 1 when a USR1 came in
+SLEEP_PID=
+
+# watch_exit: runs however the watcher exits, signals included. It ends the
+# session and puts the power settings back, so nothing stays on.
+watch_exit() {
+  [ -z "$SLEEP_PID" ] || kill "$SLEEP_PID" 2>/dev/null
+  if [ "$HOLD" -eq 1 ]; then
+    HOLD=0
+    end_session
+    release_power
+    rm -rf "$DIR/watcher.lock"
+  fi
+}
+
+cmd_watch() {
+  local rc
+  trap 'WAKE=1' USR1
+  trap 'exit 0' TERM INT HUP
+  trap watch_exit EXIT
+  trim_log
+  while :; do
+    take_watcher_lock || exit 0
+    HOLD=1
+    while :; do
+      WAKE=0
+      tick
+      rc=$?
+      [ "$rc" -ne 10 ] || break
+      [ "$WAKE" -eq 0 ] || continue
+      sleep "$TICK_SECS" &
+      SLEEP_PID=$!
+      wait "$SLEEP_PID" 2>/dev/null
+      kill "$SLEEP_PID" 2>/dev/null
+      wait "$SLEEP_PID" 2>/dev/null
+      SLEEP_PID=
+    done
+    HOLD=0
+    rm -rf "$DIR/watcher.lock"
+    # A task may have arrived while the pass was finishing.
+    [ -n "$(list_tasks)" ] || break
+  done
+  exit 0
+}
+
+# ------------------------------------------------------------- commands -----
+
+usage() {
+  cat <<'EOF'
+usage: sk-awake <command>
+
+  start <task-id>   register a task and keep the Mac awake while any task is registered
+  end <task-id>     unregister a task; with none left, stop keeping awake
+  end --all         unregister every task
+  status            show tasks, session, lid, battery and power settings
+  sweep             clean up what a crashed run left behind
+  tick              run one watcher pass now
+  watch             the watcher loop (started in the background by start)
+EOF
+}
+
+cmd_start() {
+  local id
+  id=$(clean_id "${1:-}")
+  if [ -z "$id" ]; then
+    echo "usage: sk-awake start <task-id>" >&2
+    return 2
+  fi
+  if ! mkdir -p "$DIR/tasks" 2>/dev/null; then
+    echo "sk-awake: can't write to $DIR" >&2
+    return 1
+  fi
+  [ -f "$DIR/tasks/$id" ] || log "task $id registered"
+  printf '%s\n' "$(now)" > "$DIR/tasks/$id"
+  poke_watcher
+  echo "sk-awake: task $id registered; the Mac stays awake in $SESSION_MIN-minute windows, renewed every $REFRESH_MIN minutes, until the last task ends"
+}
+
+# nothing_to_do: succeed if there are no tasks, no session, no changed
+# settings and no watcher, so an end or a sweep can skip starting one.
+nothing_to_do() {
+  [ -z "$(list_tasks)" ] && [ ! -f "$DIR/session" ] && [ ! -f "$DIR/disablesleep" ] &&
+    [ ! -f "$DIR/lowpower" ] && ! watcher_alive
+}
+
+cmd_end() {
+  local id
+  if [ "${1:-}" = --all ]; then
+    rm -f "$DIR"/tasks/* 2>/dev/null
+    echo "sk-awake: all tasks unregistered"
+  else
+    id=$(clean_id "${1:-}")
+    if [ -z "$id" ]; then
+      echo "usage: sk-awake end <task-id>" >&2
+      return 2
+    fi
+    if [ -f "$DIR/tasks/$id" ]; then
+      rm -f "$DIR/tasks/$id"
+      log "task $id ended"
+    fi
+    echo "sk-awake: task $id unregistered"
+  fi
+  mkdir -p "$DIR" 2>/dev/null
+  nothing_to_do || poke_watcher
+  return 0
+}
+
+cmd_sweep() {
+  mkdir -p "$DIR" 2>/dev/null || return 0
+  nothing_to_do || poke_watcher
+  return 0
+}
+
+cmd_status() {
+  local n ids mode started now age left cur sudo_a sudo_b
+  now=$(now)
+  n=$(count_tasks)
+  ids=$(list_tasks | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+  if [ "$n" -gt 0 ]; then echo "tasks: $n ($ids)"; else echo "tasks: 0"; fi
+
+  if [ -f "$DIR/session" ]; then
+    mode=$(sess_get mode)
+    started=$(sess_get started)
+    is_int "$started" || started=0
+    age=$(((now - started) / 60))
+    left=$(((REFRESH_SECS - (now - started)) / 60))
+    [ "$left" -ge 0 ] || left=0
+    echo "session: active ($mode), started $age min ago, renewed in $left min"
+  elif [ -f "$DIR/battery-cut" ]; then
+    echo "session: none (ended: battery below $MIN_BATTERY%)"
+  else
+    echo "session: none"
+  fi
+
+  if amph_installed; then
+    cur=$(amph_active)
+    echo "amphetamine: installed${cur:+, reports session active: $cur}"
+  else
+    echo "amphetamine: missing (caffeinate -ims -t $SESSION_SECS is the fallback)"
+  fi
+
+  if watcher_alive; then echo "watcher: running (pid $(watcher_pid))"; else echo "watcher: not running"; fi
+  if lid_closed; then echo "lid: closed"; else echo "lid: open"; fi
+  read_power
+  if [ "$PWR_SRC" = unknown ]; then echo "power: unknown"; else echo "power: $PWR_SRC${PWR_PCT:+ $PWR_PCT%}"; fi
+  if [ -f "$DIR/battery-cut" ]; then echo "battery cut: yes"; else echo "battery cut: no"; fi
+
+  cur=$(sleep_state)
+  case $cur in 1) cur=on ;; 0) cur=off ;; *) cur=unknown ;; esac
+  echo "closed-lid keep-awake (disablesleep): $cur (turned on by sk-awake: $([ -f "$DIR/disablesleep" ] && echo yes || echo no))"
+  cur=$(lpm_state)
+  case $cur in 1) cur=on ;; 0) cur=off ;; *) cur=unknown ;; esac
+  echo "low power mode: $cur (turned on by sk-awake: $([ -f "$DIR/lowpower" ] && echo yes || echo no))"
+
+  sudo_a=0
+  sudo_b=0
+  "$SUDO" -n -l "$PMSET" -a disablesleep 1 > /dev/null 2>&1 && sudo_a=1
+  "$SUDO" -n -l "$PMSET" -a lowpowermode 1 > /dev/null 2>&1 && sudo_b=1
+  case "$sudo_a$sudo_b" in
+    11) echo "sudoers rule: installed" ;;
+    00) echo "sudoers rule: missing (closed-lid keep-awake and Low Power Mode are skipped)" ;;
+    *) echo "sudoers rule: incomplete (see the README)" ;;
+  esac
+  echo "log: $DIR/awake.log"
+}
+
+main() {
+  local cmd=${1:-help}
+  case $cmd in
+    help | -h | --help)
+      usage
+      return 0
+      ;;
+  esac
+  if [ "${SK_AWAKE_UNAME:-$(uname -s 2>/dev/null)}" != Darwin ]; then
+    echo "sk-awake: keep-awake works on macOS only; nothing to do here"
+    return 0
+  fi
+  if [ -z "$DIR" ]; then
+    echo "sk-awake: HOME isn't set, so there is nowhere to keep its state" >&2
+    return 1
+  fi
+  shift
+  case $cmd in
+    start) cmd_start "$@" ;;
+    end) cmd_end "$@" ;;
+    status) cmd_status ;;
+    sweep) cmd_sweep ;;
+    tick) tick ;;
+    watch) cmd_watch ;;
+    *)
+      usage >&2
+      return 2
+      ;;
+  esac
+}
+
+main "$@"
+rc=$?
+# tick's 10 means "nothing left to do"; it isn't an error for a person.
+[ "$rc" -ne 10 ] || rc=0
+exit "$rc"
