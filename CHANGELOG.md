@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 - 2026-12-14
+
+- Keep-awake now runs per task and in time-boxed Amphetamine sessions, instead of `caffeinate -ims` running for as long as autonomous mode was on. A new helper, `sk-awake`, registers a task when a subagent starts (a SubagentStart hook) or when the main session works in autonomous mode, and unregisters it when the work ends (a new SubagentStop hook, or turning autonomous mode off). While a task is registered, an Amphetamine session of 32 minutes keeps the Mac awake with the display allowed to sleep, and a background watcher renews it every 30 minutes, before it ends. When the last task ends, the session ends. A task older than 6 hours, or from before the last restart, is dropped, so a crashed session can't keep the Mac awake for good.
+- On battery below 35%, keep-awake ends, and it starts again once the Mac is on power or the battery is back to 35%.
+- While a session runs, `pmset disablesleep` keeps the Mac awake with the lid closed, and Low Power Mode turns on while the lid is closed. Both go back when the session ends, the lid opens (Low Power Mode), the battery cut happens or the watcher stops, even from a signal, and a leftover from a killed run is cleared at the next start. A setting that was already on is never changed. These changes use `sudo -n` with a narrow sudoers rule you install yourself (in the README); without it they are skipped, with one line in the log, and keep-awake still works with the lid open. session-kit never edits sudoers and never uses a password. Amphetamine Enhancer isn't needed.
+- Without Amphetamine, `sk-awake` falls back to `caffeinate -ims -t 1920` for each 32-minute window. `sk-awake status` shows the tasks, session, lid, battery, both settings and whether the sudoers rule works, and `sk-awake end --all` stops everything. It only does anything on macOS.
+- The autonomous-mode skill no longer starts a background `caffeinate` or saves `keepAwakeTaskId`. It runs `sk-awake start` with the session's id, renews it on every heartbeat, and runs `sk-awake end` when the mode turns off. The start skill ends keep-awake during a usage pause, and the wake-up starts it again.
+- A SessionStart hook runs `sk-awake sweep`, which clears the settings a crashed run left on. All the new hooks return at once, never fail the agent, and log problems to `~/.claude/session-kit/awake/awake.log`.
+
 ## 0.5.4 - 2026-12-14
 
 - Every agent's name in the agent list now also says where it runs, "· local" (on this Mac) or "· cloud", for example "Build the Printer tab · Opus high · local". It says "cloud" only when the agent really runs in the cloud, so a cloud task that falls back to this Mac says "local".
