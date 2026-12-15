@@ -57,7 +57,7 @@ After a summary of the chat (compaction), a resume or a fork, the hook restates 
 | Command | What it does |
 | :- | :- |
 | `/session-kit:start` | Sets the session's workflow, how many worker agents run at once, their model and effort, autonomous mode and [cloud agents](#cloud-agents). Runs by itself at session start; run it again to change the setup. It also creates your rules file from the template when you ask. |
-| `/session-kit:autonomous-mode` | Turns autonomous mode on or off. Followed by a task, it turns it on for that task only. While it's on, Claude decides instead of asking, still stops for irreversible steps, lists the decisions it made, and keeps a Mac awake. In the desktop app, Claude schedules a wake-up for one minute after the 5-hour usage limit resets, so stopped work and agents pick up again then. Also in the desktop app, Claude doesn't end a turn on a next-step question or a new-session offer (a hook enforces this). It takes the step itself, or names it in the recap when the step needs you. |
+| `/session-kit:autonomous-mode` | Turns autonomous mode on or off. Followed by a task, it turns it on for that task only. While it's on, Claude decides instead of asking, still stops for irreversible steps, lists the decisions it made, and keeps a Mac awake while work runs (see [Keep-awake](#keep-awake)). In the desktop app, Claude schedules a wake-up for one minute after the 5-hour usage limit resets, so stopped work and agents pick up again then. Also in the desktop app, Claude doesn't end a turn on a next-step question or a new-session offer (a hook enforces this). It takes the step itself, or names it in the recap when the step needs you. |
 | `/session-kit:load-context` | Reads every `.agentcontext` file in the current folder and its parents, plus the README each one points to. |
 | `/session-kit:create-context` | Writes a `.agentcontext` brief for the current project and keeps it out of git. |
 | `/session-kit:update-context` | Updates `.agentcontext` with what the session finished and what's left, and prunes stale lines. |
@@ -209,6 +209,31 @@ When the helper restarts or reconnects to Discord, after an update for example, 
 
 The helper is `~/.claude/session-kit/bin/sk-discord`. Its settings, session list and log are in `~/.claude/session-kit/discord/`, and a LaunchAgent, `~/Library/LaunchAgents/io.github.ducky8x.session-kit.discord.plist`, starts it at login.
 
+## Keep-awake
+
+On a Mac, session-kit keeps the computer awake only while agents are working. It never runs around the clock.
+
+- A hook registers each subagent as a task when it starts and unregisters it when it stops. Autonomous mode registers the main session's own work the same way.
+- While a task is registered, an [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) session of 32 minutes keeps the Mac awake. A small background watcher renews it every 30 minutes, before it ends, so work isn't cut off. The display may still sleep.
+- When the last task ends, the Amphetamine session ends. A task nobody ended, because its session crashed, is dropped after 6 hours, or at the next restart of the Mac.
+- On battery below 35%, keep-awake ends. It starts again once the Mac is on power or the battery is back to 35%.
+- While a session runs, the closed-lid keep-awake setting (`pmset disablesleep`) stops a closed lid from putting the Mac to sleep. With the lid closed, Low Power Mode also turns on, to spare the battery. Low Power Mode goes back when the lid opens. Both go back when the session ends, when the battery cut happens, and when the watcher stops, even from a signal. If a run was killed outright (a crash, a power loss), the next task, session start or `sk-awake sweep` puts them back. A setting that was already on is left alone.
+- Without Amphetamine, it runs `caffeinate -ims -t 1920` for each 32-minute window instead. The first time, macOS asks whether to let it control Amphetamine. If you say no, it uses `caffeinate`.
+
+The closed-lid and Low Power Mode changes need root. They run with `sudo -n`, which never asks for a password, so they work only with a sudoers rule that allows exactly those four commands and nothing else. Without the rule, session-kit skips them, writes one line to the log, and keeps the Mac awake with the lid open. session-kit never edits sudoers and never uses a password. Install the rule yourself, once. Run this, and in the editor that opens, add the line below with your own short user name (`whoami` prints it):
+
+```bash
+sudo visudo -f /etc/sudoers.d/session-kit-keep-awake
+```
+
+```text
+your-user-name ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0, /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a lowpowermode 0, /usr/bin/pmset -a lowpowermode 1
+```
+
+`visudo` checks the line before it saves. To remove the rule, delete `/etc/sudoers.d/session-kit-keep-awake`. If a closed-lid setting is ever left on, turn it off yourself with `sudo pmset -a disablesleep 0`. Turning Low Power Mode back off uses `-a`, so it ends up off on battery and on power.
+
+The helper is `bin/sk-awake` in the plugin folder, and the plugin's `bin` folder is on the Bash tool's path. `sk-awake status` shows the tasks, the session, whether Amphetamine is installed, the lid, the battery, both settings and whether the sudoers rule works. `sk-awake end --all` unregisters every task and stops everything. Its state and log are in `~/.claude/session-kit/awake/` (`awake.log`).
+
 ## Your rules file
 
 Put your standing rules in `~/.claude/session-kit/rules.md`: how to address you, git conventions, writing style, things never to do. The hooks load the file into the session at startup, after `/clear`, after a summary of the chat and on resume, and into every subagent.
@@ -248,14 +273,14 @@ When everything is in order, it prints nothing. Removing a pattern from the list
 
 ## Where state lives
 
-Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`: the workflow, how many worker agents run at once, whether they pick their model and effort by task (`agentModels`: `adaptive` or `inherit`; an older multi-agent file without it means `inherit`), whether autonomous mode is on and for what scope, the ids of its keep-awake command, heartbeat and usage-limit wake-up, and the Cloud answer with whether cloud subagents turned out to be available. That file lets the setup survive a summary of the chat. The session-start hook deletes state files older than 30 days.
+Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`: the workflow, how many worker agents run at once, whether they pick their model and effort by task (`agentModels`: `adaptive` or `inherit`; an older multi-agent file without it means `inherit`), whether autonomous mode is on and for what scope, the ids of its heartbeat and usage-limit wake-up, and the Cloud answer with whether cloud subagents turned out to be available. That file lets the setup survive a summary of the chat. The session-start hook deletes state files older than 30 days.
 
 ## Requirements
 
 - bash and standard tools (`sed`, `awk`, `grep`, `find`, `tr`, `wc`). The hooks don't need python3 or jq. On Windows, the hooks need Git Bash.
 - git, for [keeping workflow files out of git](#keeping-workflow-files-out-of-git). Without it, that check does nothing.
 - Node, for the [task list](#task-list)'s rendered `.list.md`. Without it, Claude keeps `.list.json` current and skips the rendered file.
-- Keep-awake in autonomous mode uses `caffeinate`, so it only works on macOS. On other systems autonomous mode runs without it and says so.
+- [Keep-awake](#keep-awake) works on macOS only. On other systems the helper says so and does nothing, and autonomous mode runs without it. It uses [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) from the Mac App Store, and falls back to `caffeinate` without it. Closed-lid keep-awake and Low Power Mode need the sudoers rule above.
 - Claude Code 2.1.334 or later for the [checklist pane](#checklist-pane). The rest of session-kit doesn't need it.
 
 ## Running the tests
@@ -264,11 +289,14 @@ Each session's setup is saved in `~/.claude/session-kit/state/<session id>.json`
 bash tests/test-hooks.sh
 bash tests/test-checklist.sh
 bash tests/test-pane.sh
+bash tests/test-awake.sh
 ```
 
 The first file tests the hooks, the second the task list renderer; it needs Node and skips its tests without it. The tests run each hook with a temporary `HOME`, so they never touch your real `~/.claude`. Git in the tests reads only that `HOME`'s config and skips the system config, so your git settings and global ignore file aren't touched either. The tests use python3 to check the JSON that the subagent hook and the autonomous-mode guard print, and git to set up test repos.
 
 The third file runs the checklist pane's tests in `tests/pane` with `claude plugin test` and validates the plugin. `claude plugin test` runs every test file under the folder it's given, so the script runs it on a copy of the plugin without the helper's bun tests. It needs Claude Code 2.1.334 or later and skips with a note when `claude` is missing or older; set `CLAUDE_BIN` to the path of a newer `claude` to use that one. It also runs with a temporary `HOME`.
+
+The fourth file tests the [keep-awake](#keep-awake) helper and its hook. Fakes stand in for `osascript`, `pmset`, `sudo`, `ioreg` and `caffeinate`, and the clock is a variable, so the tests never start Amphetamine, change a power setting or run `sudo`. They start a few real background watchers, with fast passes, in a temporary folder, and stop them afterward. They need python3 for one check of `hooks.json`.
 
 ## If you already have your own versions
 
