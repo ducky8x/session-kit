@@ -268,6 +268,53 @@ aw tick
 eq "one task after two starts of the same id" "$(ls "$DIRX/tasks" | wc -l | tr -d ' ')" 1
 eq "the task keeps its newest time" "$(val "$DIRX/tasks/a")" "$NOW"
 
+echo "== usage pauses"
+# A 5-hour pause keeps the task registered, so the Mac stays awake and the
+# wake-up fires. The pause renews the task as it begins, because the heartbeat
+# that normally does that is gone. The wake-up's own start only renews it.
+new_env pause-5h
+aw start main
+at_min 10
+aw start main
+for m in 40 70 100 130 160 190 220 250 280 310; do
+  at_min "$m"
+  aw tick
+done
+eq "5-hour pause: the session is never ended" "$(amph_ends)" 0
+eq "5-hour pause: the task is still registered" "$(ls "$DIRX/tasks")" main
+eq "5-hour pause: disablesleep stays on" "$(val "$FAKE_STATE/sleepdisabled")" 1
+starts=$(amph_starts)
+at_min 311
+aw start main
+eq "5-hour wake-up: starting again registers no second task" "$(ls "$DIRX/tasks" | wc -l | tr -d ' ')" 1
+eq "5-hour wake-up: and starts no second session" "$(amph_starts)" "$starts"
+eq "5-hour wake-up: the task has its newest time" "$(val "$DIRX/tasks/main")" "$NOW"
+
+# A pause without the renewal still stays under the 6-hour limit.
+new_env pause-5h-late
+aw start main
+at_min 29
+for m in 59 89 119 149 179 209 239 269 299 329; do
+  at_min "$m"
+  aw tick
+done
+eq "a task renewed 29 minutes before a 5-hour pause survives it" "$(ls "$DIRX/tasks")" main
+
+# A daily-share pause ends keep-awake and the wake-up starts it again.
+new_env pause-daily
+aw start main
+at_min 20
+aw end main
+eq "daily-share pause: ending the task ends the session" "$(amph_ends)" 1
+eq "daily-share pause: disablesleep is off" "$(val "$FAKE_STATE/sleepdisabled")" 0
+at_min 600
+aw tick
+eq "daily-share pause: nothing starts while the Mac waits" "$(amph_starts)" 1
+at_min 1441
+aw start main
+eq "daily-share wake-up: starting again begins a new session" "$(amph_starts)" 2
+eq "daily-share wake-up: and turns disablesleep on again" "$(val "$FAKE_STATE/sleepdisabled")" 1
+
 echo "== task ids are made safe as file names"
 new_env ids
 aw start '../evil/one two'

@@ -75,6 +75,7 @@ When it turns on, in either scope, keep the Mac awake while work runs unattended
 - A task that isn't renewed lapses after 6 hours, in case the session dies. Run the same `start` command on every heartbeat fire and every wake-up: registering an id again only renews it, and never starts a second session.
 - Without Amphetamine (Mac App Store), the helper uses `caffeinate -ims -t 1920` for each 32-minute window instead. `sk-awake status` shows which one it's using, and whether the sudoers rule is installed.
 - Remind the user once to keep the Mac on power. Keep-awake ends by itself when the battery drops below 35% and starts again on power or at 35%. With the sudoers rule from the README, the Mac also stays awake with the lid closed, in Low Power Mode. Without that rule, closing the lid still puts the Mac to sleep, and the helper logs it once.
+- During a usage pause (see "Usage limits" in the start skill), keep-awake stays on through a 5-hour stop, so the wake-up fires on time, and ends for a daily-share stop, which lasts until the next midnight. Registering the same id again, as the wake-up's restart does, only renews the task.
 - When the mode turns off (toggled off, or a task-scoped run finishes), run `"${CLAUDE_PLUGIN_ROOT}/bin/sk-awake" end <session id>`. It ends the Amphetamine session at once, unless a subagent is still working.
 
 ## Keep going through usage limits
@@ -129,7 +130,7 @@ At the same checks, apply "Usage limits" in the start skill (`${CLAUDE_PLUGIN_RO
 3. Read `workflow` in the state file:
    - **Single-agent:** continue the interrupted work from where it stopped. The plan file and the conversation say where that was. Then take the next queued item from the project's `.list.json`, if it keeps one.
    - **Multi-agent:** resume the agents that stopped on the usage limit with `SendMessage`, and every stopped workflow with `resumeFromRunId`, up to the agent cap (see "Stay within the agent cap"). Never start a duplicate of anything still running.
-4. In either workflow, restart any background service the session relies on that has stopped: keep-awake (`sk-awake start <session id>`, which a pause ended), Discord or other listeners, dev servers, and the heartbeat if `CronList` no longer shows it. Record any new ids in the state file, then carry on with the work, or with coordinating it in multi-agent.
+4. In either workflow, restart any background service the session relies on that has stopped: keep-awake (`sk-awake start <session id>`: it starts a new session after a daily-share stop ended it, and after a 5-hour stop it only renews the task that is still registered), Discord or other listeners, dev servers, and the heartbeat if `CronList` no longer shows it. Record any new ids in the state file, then carry on with the work, or with coordinating it in multi-agent.
 5. Run "Check the window" again to schedule the wake-up for the next window. If the new window has no `resetsAt` yet, the next hourly check schedules it.
 
 ## Stay within the agent cap
