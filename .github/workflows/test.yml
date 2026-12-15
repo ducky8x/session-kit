@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Run the hook tests
         run: bash tests/test-hooks.sh
+      - name: Run the keep-awake tests
+        run: bash tests/test-awake.sh
 
   helper:
     name: helper (${{ matrix.os }})
